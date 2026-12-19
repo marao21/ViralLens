@@ -1,0 +1,6 @@
+{
+  "name": "ViralLens",
+  "description": "Descubra vídeos virais do YouTube de qualquer nicho e entenda com detalhes por que eles viralizaram.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

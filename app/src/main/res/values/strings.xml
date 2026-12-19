@@ -1,0 +1,90 @@
+<resources>
+    <string name="app_name">ViralLens</string>
+
+    <!-- Navigation -->
+    <string name="nav_explore">Explorar</string>
+    <string name="nav_analyze">Analisar</string>
+    <string name="nav_saved">Salvos</string>
+
+    <!-- Explore Screen -->
+    <string name="explore_eyebrow">LABORATÓRIO DE VIRALIZAÇÃO</string>
+    <string name="explore_hero_title">Por que esse vídeo explodiu?</string>
+    <string name="explore_hero_subtitle">Qualquer nicho. Dados reais + autópsia profunda com IA.</string>
+    <string name="explore_quick_analyze_cta">Analisar link do YouTube</string>
+    <string name="explore_trending_title">Em alta agora</string>
+    <string name="explore_region_label">Região</string>
+    <string name="explore_sort_viral">Maior viralidade</string>
+    <string name="explore_sort_views">Mais views</string>
+    <string name="explore_sort_engagement">Engajamento</string>
+    <string name="explore_refresh">Atualizar</string>
+    <string name="explore_analyze_btn">Por que viralizou?</string>
+    <string name="explore_missing_key_title">Conecte o radar automático</string>
+    <string name="explore_missing_key_body">Adicione sua YOUTUBE_API_KEY no painel Secrets do AI Studio para carregar automaticamente os vídeos em alta de qualquer nicho e país. Enquanto isso, cole qualquer link ou compartilhe direto do YouTube para uma análise completa.</string>
+    <string name="explore_open_analyzer">Colar link e analisar</string>
+    <string name="explore_empty_category">Nenhum vídeo encontrado para este nicho agora.</string>
+    <string name="explore_loading">Buscando vídeos em alta…</string>
+    <string name="explore_views_per_hour">%1$s views/h</string>
+    <string name="explore_error_prefix">Falha ao carregar vídeos:</string>
+    <string name="explore_retry">Tentar novamente</string>
+
+    <!-- Analyze Screen -->
+    <string name="analyze_title">Autópsia Viral</string>
+    <string name="analyze_subtitle">Cole qualquer link do YouTube ou Shorts — ou compartilhe direto do app do YouTube.</string>
+    <string name="analyze_url_label">Link do vídeo ou Shorts</string>
+    <string name="analyze_url_placeholder">https://youtube.com/watch?v=…</string>
+    <string name="analyze_paste">Colar</string>
+    <string name="analyze_clear">Limpar</string>
+    <string name="analyze_fetch_preview">Buscar vídeo</string>
+    <string name="analyze_my_niche_label">Adaptar playbook para o meu nicho (opcional)</string>
+    <string name="analyze_my_niche_placeholder">Ex.: Finanças, culinária, humor, games…</string>
+    <string name="analyze_generate_cta">Gerar autópsia viral completa</string>
+    <string name="analyze_generating">Dissecando thumbnail, título, psicologia e algoritmo…</string>
+    <string name="analyze_invalid_url">Cole um link válido do YouTube (watch, youtu.be ou shorts).</string>
+    <string name="analyze_share_hint">Dica: No YouTube, toque em Compartilhar → ViralLens</string>
+    <string name="analyze_preview_ready">Metadados reais carregados</string>
+    <string name="analyze_oembed_limited">Modo direto (sem estatísticas numéricas completas)</string>
+
+    <!-- Radar Patterns (Explore Helper) -->
+    <string name="radar_patterns_title">O que está viralizando por nicho</string>
+    <string name="radar_patterns_subtitle">Peça um diagnóstico rápido das fórmulas que dominam qualquer nicho agora.</string>
+    <string name="radar_patterns_cta">Dissecar nicho</string>
+
+    <!-- Saved Screen -->
+    <string name="saved_title">Arquivo de Análises</string>
+    <string name="saved_search_placeholder">Buscar por título, canal ou nicho…</string>
+    <string name="saved_empty_title">Seu arquivo está vazio</string>
+    <string name="saved_empty_body">Cada vídeo viral que você analisar fica salvo aqui com o relatório completo para consultar offline quando quiser.</string>
+    <string name="saved_empty_cta">Analisar primeiro vídeo</string>
+    <string name="saved_sort_recent">Recentes</string>
+    <string name="saved_sort_score">Maior score</string>
+    <string name="saved_delete_cd">Excluir análise salva</string>
+
+    <!-- Detail Screen -->
+    <string name="detail_back_cd">Voltar</string>
+    <string name="detail_share_cd">Compartilhar relatório</string>
+    <string name="detail_open_yt">Abrir no YouTube</string>
+    <string name="detail_reanalyze">Reanalisar</string>
+    <string name="detail_viral_score_label">ÍNDICE VIRAL</string>
+    <string name="detail_section_pillars">Radiografia dos 6 pilares</string>
+    <string name="detail_section_summary">Resumo executivo</string>
+    <string name="detail_section_click">Engenharia do clique</string>
+    <string name="detail_thumb_label">Análise visual da thumbnail</string>
+    <string name="detail_title_label">Psicologia do título</string>
+    <string name="detail_section_triggers">Gatilhos psicológicos ativados</string>
+    <string name="detail_section_hook">Gancho dos primeiros 30 segundos</string>
+    <string name="detail_section_retention">Estrutura de retenção e ritmo</string>
+    <string name="detail_section_algorithm">Por que o algoritmo impulsionou</string>
+    <string name="detail_section_comments">Motor de comentários e compartilhamento</string>
+    <string name="detail_section_playbook">Playbook replicável</string>
+    <string name="detail_section_adaptation">Adaptação e alerta de saturação</string>
+    <string name="detail_section_chat">Pergunte ao estrategista</string>
+    <string name="detail_chat_hint">Ex.: Crie 3 títulos nessa fórmula para o meu nicho…</string>
+    <string name="detail_chat_send_cd">Enviar pergunta</string>
+    <string name="detail_metric_views">Views</string>
+    <string name="detail_metric_likes">Curtidas</string>
+    <string name="detail_metric_comments">Comentários</string>
+    <string name="detail_metric_engagement">Engajamento</string>
+    <string name="detail_loading_title">Gerando autópsia viral…</string>
+    <string name="detail_loading_subtitle">Lendo a imagem da thumbnail e avaliando ganchos, emoção e algoritmo.</string>
+    <string name="detail_ai_badge">Análise multimodal em tempo real</string>
+</resources>
