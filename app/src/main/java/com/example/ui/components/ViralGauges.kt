@@ -57,6 +57,14 @@ fun scoreAccentColor(score: Int): Color = when {
     else -> SignalMint
 }
 
+/** Semantic color ramp for CTR / quality ratings (high = green, low = red/coral). */
+fun ctrScoreAccentColor(score: Int): Color = when {
+    score >= 82 -> SignalMint
+    score >= 68 -> SignalCyan
+    score >= 50 -> SignalAmber
+    else -> SignalCoral
+}
+
 @Composable
 fun ViralScoreGauge(
     score: Int,

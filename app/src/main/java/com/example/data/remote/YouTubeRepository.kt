@@ -22,11 +22,14 @@ import okhttp3.OkHttpClient
 import okhttp3.Request
 import org.json.JSONObject
 import java.io.IOException
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
 import kotlin.math.max
 
 private const val TAG = "YouTubeRepository"
 private const val PLACEHOLDER_KEY = "MY_YOUTUBE_API_KEY"
+private const val TRENDING_CACHE_TTL_MS = 15 * 60 * 1000L
+private val GLOBAL_FAST_CODES = listOf("BR", "US", "ES", "GB", "JP", "HK")
 
 class YouTubeRepository {
     private val client = OkHttpClient.Builder()
@@ -34,6 +37,20 @@ class YouTubeRepository {
         .readTimeout(18, TimeUnit.SECONDS)
         .followRedirects(true)
         .build()
+
+    // In-memory caches minimize YouTube API quota burn across refreshes & filter switches
+    private val channelMetaCache = ConcurrentHashMap<String, Pair<Long, String>>()
+    private val trendingPageCache = ConcurrentHashMap<String, Pair<Long, Pair<List<ViralVideo>, String?>>>()
+
+    private fun isQuotaOrRateLimit(code: Int, body: String): Boolean {
+        if (code == 429) return true
+        return code == 403 && (
+            body.contains("quotaExceeded", ignoreCase = true) ||
+                body.contains("dailyLimitExceeded", ignoreCase = true) ||
+                body.contains("rateLimitExceeded", ignoreCase = true) ||
+                body.contains("userRateLimitExceeded", ignoreCase = true)
+            )
+    }
 
     private val apiKey: String
         get() {
@@ -179,7 +196,7 @@ class YouTubeRepository {
         categoryId: String,
         maxResultsPerRegion: Int,
     ): List<ViralVideo> = coroutineScope {
-        val results = ViralRegion.GLOBAL_SAMPLE_CODES.map { code ->
+        val results = GLOBAL_FAST_CODES.map { code ->
             async(Dispatchers.IO) {
                 fetchRegionTrendingPage(
                     regionCode = code,
@@ -212,6 +229,14 @@ class YouTubeRepository {
         maxResults: Int,
         pageToken: String?,
     ): Result<Pair<List<ViralVideo>, String?>> {
+        val cacheKey = "$regionCode::$categoryId::${pageToken.orEmpty()}::$maxResults"
+        val now = System.currentTimeMillis()
+        trendingPageCache[cacheKey]?.let { (cachedAt, payload) ->
+            if (now - cachedAt < TRENDING_CACHE_TTL_MS && payload.first.isNotEmpty()) {
+                return Result.success(payload)
+            }
+        }
+
         val urlBuilder = "https://www.googleapis.com/youtube/v3/videos"
             .toHttpUrl()
             .newBuilder()
@@ -236,7 +261,11 @@ class YouTubeRepository {
         return client.newCall(request).execute().use { response ->
             val body = response.body?.string().orEmpty()
             if (!response.isSuccessful) {
-                val apiMessage = parseYouTubeErrorMessage(body)
+                val apiMessage = if (isQuotaOrRateLimit(response.code, body)) {
+                    "Cota temporária da YouTube API atingida. Aguarde a renovação ou troque a chave."
+                } else {
+                    parseYouTubeErrorMessage(body)
+                }
                 return@use Result.failure(
                     IOException("Erro YouTube API (${response.code}): $apiMessage")
                 )
@@ -251,7 +280,11 @@ class YouTubeRepository {
                 }
             }
             val nextToken = json.optString("nextPageToken", "").takeIf(String::isNotBlank)
-            Result.success(videos to nextToken)
+            val pair = videos to nextToken
+            if (videos.isNotEmpty()) {
+                trendingPageCache[cacheKey] = now to pair
+            }
+            Result.success(pair)
         }
     }
 
@@ -448,9 +481,9 @@ class YouTubeRepository {
             val body = resp.body?.string().orEmpty()
             if (!resp.isSuccessful) {
                 val msg = parseYouTubeErrorMessage(body)
-                if (resp.code == 403 && (body.contains("quotaExceeded", true) || body.contains("dailyLimitExceeded", true))) {
+                if (isQuotaOrRateLimit(resp.code, body)) {
                     return SearchBatchResult.QuotaExceeded(
-                        "Cota diária de busca da YouTube API atingida. Mostrando os vídeos já carregados."
+                        "Limite temporário ou cota diária da YouTube API atingida. Mostrando os vídeos já carregados (a cota renova à meia-noite do Pacífico)."
                     )
                 }
                 return SearchBatchResult.Error("HTTP ${resp.code}: $msg")
@@ -512,48 +545,56 @@ class YouTubeRepository {
             val unique = channelIds.filter { it.isNotBlank() }.distinct()
             if (unique.isEmpty() || !isApiKeyConfigured) return@coroutineScope emptyMap()
 
-            val chunks = unique.chunked(50)
-            val maps = chunks.map { batch ->
-                async(Dispatchers.IO) {
-                    val result = mutableMapOf<String, Pair<Long, String>>()
-                    try {
-                        val url = "https://www.googleapis.com/youtube/v3/channels"
-                            .toHttpUrl()
-                            .newBuilder()
-                            .addQueryParameter("part", "statistics,snippet")
-                            .addQueryParameter("id", batch.joinToString(","))
-                            .addQueryParameter("key", apiKey)
-                            .build()
-                        val request = Request.Builder().url(url).build()
-                        client.newCall(request).execute().use { response ->
-                            if (!response.isSuccessful) return@use
-                            val body = response.body?.string().orEmpty()
-                            val items = JSONObject(body).optJSONArray("items") ?: return@use
-                            for (i in 0 until items.length()) {
-                                val item = items.optJSONObject(i) ?: continue
-                                val cid = item.optString("id", "").ifBlank { continue }
-                                val stats = item.optJSONObject("statistics") ?: JSONObject()
-                                val snippet = item.optJSONObject("snippet") ?: JSONObject()
-                                val hidden = stats.optBoolean("hiddenSubscriberCount", false)
-                                val subs = if (!hidden) {
-                                    stats.optString("subscriberCount", "0").toLongOrNull() ?: 0L
-                                } else {
-                                    0L
+            val uncached = unique.filter { !channelMetaCache.containsKey(it) }
+            if (uncached.isNotEmpty()) {
+                val chunks = uncached.chunked(50)
+                chunks.map { batch ->
+                    async(Dispatchers.IO) {
+                        try {
+                            val url = "https://www.googleapis.com/youtube/v3/channels"
+                                .toHttpUrl()
+                                .newBuilder()
+                                .addQueryParameter("part", "statistics,snippet")
+                                .addQueryParameter("id", batch.joinToString(","))
+                                .addQueryParameter("key", apiKey)
+                                .build()
+                            val request = Request.Builder().url(url).build()
+                            client.newCall(request).execute().use { response ->
+                                if (!response.isSuccessful) {
+                                    Log.w(TAG, "channels HTTP ${response.code} (quota/rate limit possible)")
+                                    return@use
                                 }
-                                val country = snippet.optString("country", "").trim().uppercase()
-                                if (subs > 0L || country.isNotBlank()) {
-                                    result[cid] = subs to country
+                                val body = response.body?.string().orEmpty()
+                                val items = JSONObject(body).optJSONArray("items") ?: return@use
+                                for (i in 0 until items.length()) {
+                                    val item = items.optJSONObject(i) ?: continue
+                                    val cid = item.optString("id", "").ifBlank { continue }
+                                    val stats = item.optJSONObject("statistics") ?: JSONObject()
+                                    val snippet = item.optJSONObject("snippet") ?: JSONObject()
+                                    val hidden = stats.optBoolean("hiddenSubscriberCount", false)
+                                    val subs = if (!hidden) {
+                                        stats.optString("subscriberCount", "0").toLongOrNull() ?: 0L
+                                    } else {
+                                        0L
+                                    }
+                                    val country = snippet.optString("country", "").trim().uppercase()
+                                    if (subs > 0L || country.isNotBlank()) {
+                                        channelMetaCache[cid] = subs to country
+                                    }
                                 }
                             }
+                        } catch (e: Exception) {
+                            Log.w(TAG, "Failed to batch fetch channel stats/country", e)
                         }
-                    } catch (e: Exception) {
-                        Log.w(TAG, "Failed to batch fetch channel stats/country", e)
                     }
-                    result
-                }
-            }.awaitAll()
+                }.awaitAll()
+            }
 
-            buildMap { maps.forEach { putAll(it) } }
+            buildMap {
+                unique.forEach { cid ->
+                    channelMetaCache[cid]?.let { put(cid, it) }
+                }
+            }
         }
 
     suspend fun fetchVideoByUrlOrId(input: String): Result<ViralVideo> = withContext(Dispatchers.IO) {

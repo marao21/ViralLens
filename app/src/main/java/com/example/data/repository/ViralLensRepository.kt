@@ -1,7 +1,10 @@
 package com.example.data.repository
 
+import android.graphics.Bitmap
 import android.util.Log
+import com.example.data.ai.CoverStudioGenerator
 import com.example.data.ai.DeepIntelligenceAnalyzer
+import com.example.data.ai.ProductionProjectAnalyzer
 import com.example.data.ai.RecreationRankAnalyzer
 import com.example.data.ai.ViralAiAnalyzer
 import com.example.data.local.AnalysisJsonCodec
@@ -30,6 +33,8 @@ class ViralLensRepository(
     private val savedDao: SavedAnalysisDao,
     private val deepIntelAnalyzer: DeepIntelligenceAnalyzer = DeepIntelligenceAnalyzer(),
     private val recreationRankAnalyzer: RecreationRankAnalyzer = RecreationRankAnalyzer(),
+    private val coverStudioGenerator: CoverStudioGenerator = CoverStudioGenerator(),
+    private val productionProjectAnalyzer: ProductionProjectAnalyzer = ProductionProjectAnalyzer(),
 ) {
     val isYouTubeApiConfigured: Boolean
         get() = youTubeRepository.isApiKeyConfigured
@@ -259,6 +264,51 @@ class ViralLensRepository(
         )
         return evalResult.map { eval ->
             val updated = analysis.copy(lastCtrEvaluation = eval)
+            persistAnalysis(video, updated)
+            updated
+        }
+    }
+
+    suspend fun generateCustomCover(
+        video: ViralVideo,
+        analysis: ViralAnalysis,
+        characterRefBitmap: Bitmap?,
+        characterDescription: String,
+        headlineTextPt: String,
+        chosenAngleHint: String,
+    ): Result<Bitmap> {
+        val refThumb = youTubeRepository.downloadThumbnailBitmap(video)
+        return coverStudioGenerator.generateCustomCover(
+            video = video,
+            analysis = analysis,
+            referenceThumbBitmap = refThumb,
+            characterRefBitmap = characterRefBitmap,
+            characterDescription = characterDescription,
+            headlineTextPt = headlineTextPt,
+            chosenAngleHint = chosenAngleHint,
+        )
+    }
+
+    suspend fun generateAndSaveProductionProject(
+        video: ViralVideo,
+        analysis: ViralAnalysis,
+        characterDescription: String,
+        angleOverride: String,
+        headlineOverride: String,
+        onProgressChars: (Int) -> Unit = {},
+    ): Result<ViralAnalysis> {
+        val refThumb = youTubeRepository.downloadThumbnailBitmap(video)
+        val projectResult = productionProjectAnalyzer.buildProductionProject(
+            video = video,
+            thumbnailBitmap = refThumb,
+            analysis = analysis,
+            characterDescription = characterDescription,
+            angleOverride = angleOverride,
+            headlineOverride = headlineOverride,
+            onProgressChars = onProgressChars,
+        )
+        return projectResult.map { project ->
+            val updated = analysis.copy(productionProject = project)
             persistAnalysis(video, updated)
             updated
         }

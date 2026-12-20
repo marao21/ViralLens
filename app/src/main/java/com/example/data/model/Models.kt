@@ -340,6 +340,7 @@ data class ViralAnalysis(
     val anglePivotPlan: AnglePivotMasterplan = AnglePivotMasterplan(),
     val deepIntelligence: DeepIntelligencePack = DeepIntelligencePack(),
     val lastCtrEvaluation: TitleCtrEvaluation = TitleCtrEvaluation(),
+    val productionProject: ProductionProjectPack = ProductionProjectPack(),
     val analyzedAtMillis: Long = System.currentTimeMillis(),
 )
 

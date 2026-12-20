@@ -1,6 +1,8 @@
 package com.example.ui.components
 
+import android.graphics.Bitmap
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -45,6 +47,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.testTag
@@ -75,6 +78,7 @@ fun CtrFeedSimulatorSection(
     uiState: CtrEvalUiState,
     onTitleInputChange: (String) -> Unit,
     onEvaluateClick: (String) -> Unit,
+    customThumbnailBitmap: Bitmap? = null,
     modifier: Modifier = Modifier,
 ) {
     val clipboard = LocalClipboardManager.current
@@ -182,13 +186,18 @@ fun CtrFeedSimulatorSection(
                         style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
-                    // User's candidate card
+                    // User's candidate card (shows generated custom cover when ready!)
                     FeedMockRow(
                         title = previewTitle,
-                        meta = "SEU CANAL • 0 inscritos • Agora",
+                        meta = if (customThumbnailBitmap != null) {
+                            "SEU CANAL • 0 inscritos • Capa própria"
+                        } else {
+                            "SEU CANAL • 0 inscritos • Use o Estúdio de Capa abaixo"
+                        },
                         thumbnailUrl = referenceVideo.thumbnailUrl,
-                        highlightBadge = "VOCÊ",
-                        highlightColor = SignalCoral,
+                        overrideBitmap = customThumbnailBitmap,
+                        highlightBadge = if (customThumbnailBitmap != null) "VOCÊ • NOVA" else "VOCÊ",
+                        highlightColor = if (customThumbnailBitmap != null) SignalMint else SignalCoral,
                     )
                     // Real competitor cards
                     if (competitors.isNotEmpty()) {
@@ -258,7 +267,7 @@ fun CtrFeedSimulatorSection(
 
             if (evaluation.isPopulated) {
                 HorizontalDivider(color = MaterialTheme.colorScheme.outline)
-                val accent = scoreAccentColor(evaluation.ctrScore)
+                val accent = ctrScoreAccentColor(evaluation.ctrScore)
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -267,7 +276,7 @@ fun CtrFeedSimulatorSection(
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = "Nota de CTR estimada",
+                                text = "Nota de CTR estimada • Clareza 40% · Curiosidade 35% · Emoção 25%",
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
@@ -350,6 +359,7 @@ private fun FeedMockRow(
     thumbnailUrl: String,
     highlightBadge: String,
     highlightColor: Color,
+    overrideBitmap: Bitmap? = null,
 ) {
     Row(
         modifier = Modifier.fillMaxWidth(),
@@ -363,12 +373,21 @@ private fun FeedMockRow(
                 .clip(RoundedCornerShape(8.dp))
                 .border(1.5.dp, highlightColor.copy(alpha = 0.7f), RoundedCornerShape(8.dp)),
         ) {
-            AsyncImage(
-                model = thumbnailUrl,
-                contentDescription = title,
-                contentScale = ContentScale.Crop,
-                modifier = Modifier.fillMaxWidth(),
-            )
+            if (overrideBitmap != null && !overrideBitmap.isRecycled) {
+                Image(
+                    bitmap = overrideBitmap.asImageBitmap(),
+                    contentDescription = title,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            } else {
+                AsyncImage(
+                    model = thumbnailUrl,
+                    contentDescription = title,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
             Box(
                 modifier = Modifier
                     .align(Alignment.TopStart)

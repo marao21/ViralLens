@@ -153,6 +153,12 @@ private fun ViralLensApp(viewModel: ViralLensViewModel) {
     val deepIntelState by viewModel.deepIntelState.collectAsStateWithLifecycle()
     val ctrTitleInput by viewModel.ctrTitleInput.collectAsStateWithLifecycle()
     val ctrEvalState by viewModel.ctrEvalState.collectAsStateWithLifecycle()
+    val characterRefBitmap by viewModel.characterRefBitmap.collectAsStateWithLifecycle()
+    val characterDescription by viewModel.characterDescription.collectAsStateWithLifecycle()
+    val coverHeadlineInput by viewModel.coverHeadlineInput.collectAsStateWithLifecycle()
+    val generatedCoverBitmap by viewModel.generatedCoverBitmap.collectAsStateWithLifecycle()
+    val coverStudioState by viewModel.coverStudioState.collectAsStateWithLifecycle()
+    val productionProjectState by viewModel.productionProjectState.collectAsStateWithLifecycle()
 
     val pendingDetail by viewModel.pendingNavigateToDetail.collectAsStateWithLifecycle()
     val pendingSharedUrl by viewModel.pendingSharedUrl.collectAsStateWithLifecycle()
@@ -323,6 +329,12 @@ private fun ViralLensApp(viewModel: ViralLensViewModel) {
                     deepIntelState = deepIntelState,
                     ctrTitleInput = ctrTitleInput,
                     ctrEvalState = ctrEvalState,
+                    characterRefBitmap = characterRefBitmap,
+                    characterDescription = characterDescription,
+                    coverHeadlineInput = coverHeadlineInput,
+                    generatedCoverBitmap = generatedCoverBitmap,
+                    coverStudioState = coverStudioState,
+                    productionProjectState = productionProjectState,
                     onBack = { navController.popBackStack() },
                     onReanalyze = { video -> viewModel.analyzeVideo(video, forceRefresh = true) },
                     onSendQuestion = viewModel::sendFollowUpQuestion,
@@ -333,6 +345,12 @@ private fun ViralLensApp(viewModel: ViralLensViewModel) {
                     onRunDeepIntelligence = viewModel::runDeepIntelligence,
                     onCtrTitleChange = viewModel::updateCtrTitleInput,
                     onEvaluateCtr = viewModel::evaluateCtrTitle,
+                    onPickCharacterUri = viewModel::pickCharacterReferenceUri,
+                    onClearCharacterPhoto = viewModel::clearCharacterReferencePhoto,
+                    onCharacterDescriptionChange = viewModel::updateCharacterDescription,
+                    onCoverHeadlineChange = viewModel::updateCoverHeadlineInput,
+                    onGenerateCover = viewModel::generateCustomCover,
+                    onGenerateProductionProject = viewModel::generateProductionProject,
                 )
             }
         }

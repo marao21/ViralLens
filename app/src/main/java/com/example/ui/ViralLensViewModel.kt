@@ -1,8 +1,11 @@
 package com.example.ui
 
 import android.app.Application
+import android.graphics.Bitmap
+import android.net.Uri
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.example.data.ai.CoverStudioGenerator
 import com.example.data.ai.ViralAiAnalyzer
 import com.example.data.local.AppDatabase
 import com.example.data.model.ChannelFilterMode
@@ -17,6 +20,8 @@ import com.example.data.model.RecreationRankingResult
 import com.example.data.model.RecreationScoreCalculator
 import com.example.data.model.SavedAnalysisItem
 import com.example.data.model.SavedSortMode
+import com.example.data.model.ScoringMath
+import com.example.data.model.TitleCtrEvaluation
 import com.example.data.model.ViralAnalysis
 import com.example.data.model.ViralRegion
 import com.example.data.model.ViralVideo
@@ -102,6 +107,18 @@ sealed interface RecreationRankUiState {
     data object Loading : RecreationRankUiState
     data class Success(val result: RecreationRankingResult) : RecreationRankUiState
     data class Error(val message: String) : RecreationRankUiState
+}
+
+sealed interface CoverStudioUiState {
+    data object Idle : CoverStudioUiState
+    data object Loading : CoverStudioUiState
+    data class Error(val message: String) : CoverStudioUiState
+}
+
+sealed interface ProductionProjectUiState {
+    data object Idle : ProductionProjectUiState
+    data class Loading(val generatedChars: Int = 0) : ProductionProjectUiState
+    data class Error(val message: String) : ProductionProjectUiState
 }
 
 class ViralLensViewModel(application: Application) : AndroidViewModel(application) {
@@ -245,6 +262,29 @@ class ViralLensViewModel(application: Application) : AndroidViewModel(applicatio
     private val _ctrEvalState = MutableStateFlow<CtrEvalUiState>(CtrEvalUiState.Idle)
     val ctrEvalState: StateFlow<CtrEvalUiState> = _ctrEvalState.asStateFlow()
 
+    // Per-(videoId + normalized title) cache so re-testing the exact same title never fluctuates
+    private val ctrEvalCache = mutableMapOf<String, TitleCtrEvaluation>()
+
+    // Cover Studio (16:9 custom thumbnail with user's character)
+    private val _characterRefBitmap = MutableStateFlow<Bitmap?>(null)
+    val characterRefBitmap: StateFlow<Bitmap?> = _characterRefBitmap.asStateFlow()
+
+    private val _characterDescription = MutableStateFlow("")
+    val characterDescription: StateFlow<String> = _characterDescription.asStateFlow()
+
+    private val _coverHeadlineInput = MutableStateFlow("")
+    val coverHeadlineInput: StateFlow<String> = _coverHeadlineInput.asStateFlow()
+
+    private val _generatedCoverBitmap = MutableStateFlow<Bitmap?>(null)
+    val generatedCoverBitmap: StateFlow<Bitmap?> = _generatedCoverBitmap.asStateFlow()
+
+    private val _coverStudioState = MutableStateFlow<CoverStudioUiState>(CoverStudioUiState.Idle)
+    val coverStudioState: StateFlow<CoverStudioUiState> = _coverStudioState.asStateFlow()
+
+    // Full AI Production Project (VIDEO.md)
+    private val _productionProjectState = MutableStateFlow<ProductionProjectUiState>(ProductionProjectUiState.Idle)
+    val productionProjectState: StateFlow<ProductionProjectUiState> = _productionProjectState.asStateFlow()
+
     // Saved analyses search & sort
     private val _savedSearchQuery = MutableStateFlow("")
     val savedSearchQuery: StateFlow<String> = _savedSearchQuery.asStateFlow()
@@ -337,7 +377,14 @@ class ViralLensViewModel(application: Application) : AndroidViewModel(applicatio
     private fun maybeTopUpIfLow() {
         val current = _rawTrendingState.value as? TrendingUiState.Success ?: return
         val matchCount = current.videos.count(::matchesActiveFilters)
-        if (matchCount < 8 && feedCursor.hasMore && !_isLoadingMore.value && feedJob?.isActive != true) {
+        if (
+            matchCount < 8 &&
+            !feedCursor.trendingExhausted &&
+            !feedCursor.searchQuotaHit &&
+            feedCursor.hasMore &&
+            !_isLoadingMore.value &&
+            feedJob?.isActive != true
+        ) {
             loadMoreTrending()
         }
     }
@@ -399,7 +446,17 @@ class ViralLensViewModel(application: Application) : AndroidViewModel(applicatio
                     _rawTrendingState.value = TrendingUiState.Success(accumulated.values.toList())
                 },
                 onFailure = { error ->
-                    // If chart=mostPopular fails for a specific category/region, try search fallback!
+                    val errMsg = error.localizedMessage.orEmpty()
+                    val isQuotaErr = errMsg.contains("403") || errMsg.contains("429") ||
+                        errMsg.contains("Cota", ignoreCase = true) ||
+                        errMsg.contains("quota", ignoreCase = true)
+                    if (isQuotaErr) {
+                        _rawTrendingState.value = TrendingUiState.Error(
+                            errMsg.ifBlank { "Cota temporária da YouTube API atingida." }
+                        )
+                        return@launch
+                    }
+                    // If chart=mostPopular fails for a specific category/region, try search fallback once
                     val fallbackSearch = repository.fetchViralFeedPage(
                         regionCode = region,
                         categoryId = category,
@@ -417,7 +474,7 @@ class ViralLensViewModel(application: Application) : AndroidViewModel(applicatio
                         },
                         onFailure = {
                             _rawTrendingState.value = TrendingUiState.Error(
-                                error.localizedMessage ?: "Não foi possível carregar os vídeos em alta."
+                                errMsg.ifBlank { "Não foi possível carregar os vídeos em alta." }
                             )
                             return@launch
                         }
@@ -425,37 +482,26 @@ class ViralLensViewModel(application: Application) : AndroidViewModel(applicatio
                 }
             )
 
-            // Step 2: Aggressive auto-refill if active filters left < 12 videos on screen
-            var extraAttempts = 0
-            val targetMatches = 12
-            val maxExtraAttempts = 3
-            while (
-                accumulated.values.count(::matchesActiveFilters) < targetMatches &&
+            // Only paginate cheap chart=mostPopular automatically; save expensive search.list (100 units) for user taps
+            if (
+                accumulated.values.count(::matchesActiveFilters) < 8 &&
+                !feedCursor.trendingExhausted &&
                 feedCursor.hasMore &&
-                !feedCursor.searchQuotaHit &&
-                extraAttempts < maxExtraAttempts
+                !feedCursor.searchQuotaHit
             ) {
-                extraAttempts++
                 _isLoadingMore.value = true
                 val nextPage = repository.fetchViralFeedPage(
                     regionCode = region,
                     categoryId = category,
                     durationFilter = duration,
                     cursor = feedCursor,
-                    forceSearch = extraAttempts >= 2 || feedCursor.trendingExhausted,
-                ).getOrNull() ?: break
-
-                feedCursor = nextPage.nextCursor
-                _canLoadMore.value = nextPage.nextCursor.hasMore
-                nextPage.warningMessage?.let { _loadMoreNotice.value = it }
-
-                var added = 0
-                nextPage.videos.forEach { video ->
-                    if (accumulated.putIfAbsent(video.videoId, video) == null) {
-                        added++
-                    }
-                }
-                if (added > 0) {
+                    forceSearch = false,
+                ).getOrNull()
+                if (nextPage != null) {
+                    feedCursor = nextPage.nextCursor
+                    _canLoadMore.value = nextPage.nextCursor.hasMore
+                    nextPage.warningMessage?.let { _loadMoreNotice.value = it }
+                    nextPage.videos.forEach { video -> accumulated.putIfAbsent(video.videoId, video) }
                     _rawTrendingState.value = TrendingUiState.Success(accumulated.values.toList())
                 }
             }
@@ -611,6 +657,10 @@ class ViralLensViewModel(application: Application) : AndroidViewModel(applicatio
         _deepIntelState.value = DeepIntelUiState.Idle
         _ctrEvalState.value = CtrEvalUiState.Idle
         _ctrTitleInput.value = ""
+        _generatedCoverBitmap.value = null
+        _coverStudioState.value = CoverStudioUiState.Idle
+        _coverHeadlineInput.value = ""
+        _productionProjectState.value = ProductionProjectUiState.Idle
         _pendingNavigateToDetail.value = true
 
         viewModelScope.launch {
@@ -659,6 +709,10 @@ class ViralLensViewModel(application: Application) : AndroidViewModel(applicatio
         _deepIntelState.value = DeepIntelUiState.Idle
         _ctrEvalState.value = CtrEvalUiState.Idle
         _ctrTitleInput.value = item.analysis.lastCtrEvaluation.testedTitle
+        _generatedCoverBitmap.value = null
+        _coverStudioState.value = CoverStudioUiState.Idle
+        _coverHeadlineInput.value = ""
+        _productionProjectState.value = ProductionProjectUiState.Idle
         _analysisState.value = AnalysisUiState.Success(item.video, item.analysis)
         _pendingNavigateToDetail.value = true
     }
@@ -892,12 +946,30 @@ class ViralLensViewModel(application: Application) : AndroidViewModel(applicatio
         _ctrTitleInput.value = value
     }
 
+    private fun normalizeTitleKey(videoId: String, title: String): String =
+        ScoringMath.normalizeTitleKey(videoId, title)
+
     fun evaluateCtrTitle(candidateTitle: String = _ctrTitleInput.value) {
         val current = _analysisState.value as? AnalysisUiState.Success ?: return
         if (_ctrEvalState.value is CtrEvalUiState.Loading) return
         val clean = candidateTitle.trim()
         if (clean.isEmpty()) return
         _ctrTitleInput.value = clean
+
+        val cacheKey = normalizeTitleKey(current.video.videoId, clean)
+        val savedLast = current.analysis.lastCtrEvaluation
+        val cachedHit = ctrEvalCache[cacheKey]
+            ?: savedLast.takeIf {
+                it.isPopulated && normalizeTitleKey(current.video.videoId, it.testedTitle) == cacheKey
+            }
+        if (cachedHit != null) {
+            ctrEvalCache[cacheKey] = cachedHit
+            val updated = current.analysis.copy(lastCtrEvaluation = cachedHit)
+            _analysisState.value = AnalysisUiState.Success(current.video, updated)
+            _ctrEvalState.value = CtrEvalUiState.Idle
+            return
+        }
+
         val competitorTitles = current.analysis.deepIntelligence.brazilSaturation.competitors.map { it.title }
         viewModelScope.launch {
             _ctrEvalState.value = CtrEvalUiState.Loading
@@ -909,6 +981,7 @@ class ViralLensViewModel(application: Application) : AndroidViewModel(applicatio
             )
             result.fold(
                 onSuccess = { updatedAnalysis ->
+                    ctrEvalCache[cacheKey] = updatedAnalysis.lastCtrEvaluation
                     _analysisState.update { state ->
                         if (state is AnalysisUiState.Success && state.video.videoId == current.video.videoId) {
                             AnalysisUiState.Success(current.video, updatedAnalysis)
@@ -921,6 +994,103 @@ class ViralLensViewModel(application: Application) : AndroidViewModel(applicatio
                 onFailure = { error ->
                     _ctrEvalState.value = CtrEvalUiState.Error(
                         error.localizedMessage ?: "Não foi possível avaliar o título."
+                    )
+                }
+            )
+        }
+    }
+
+    fun updateCharacterDescription(value: String) {
+        _characterDescription.value = value
+    }
+
+    fun updateCoverHeadlineInput(value: String) {
+        _coverHeadlineInput.value = value
+    }
+
+    fun pickCharacterReferenceUri(uri: Uri?) {
+        if (uri == null) return
+        viewModelScope.launch {
+            val decoded = CoverStudioGenerator.decodeUriBitmap(getApplication(), uri)
+            if (decoded != null) {
+                _characterRefBitmap.value = decoded
+                _coverStudioState.value = CoverStudioUiState.Idle
+            } else {
+                _coverStudioState.value = CoverStudioUiState.Error(
+                    "Não foi possível carregar essa foto. Tente outra imagem."
+                )
+            }
+        }
+    }
+
+    fun clearCharacterReferencePhoto() {
+        _characterRefBitmap.value = null
+    }
+
+    fun generateCustomCover() {
+        val current = _analysisState.value as? AnalysisUiState.Success ?: return
+        if (_coverStudioState.value is CoverStudioUiState.Loading) return
+        viewModelScope.launch {
+            _coverStudioState.value = CoverStudioUiState.Loading
+            val result = repository.generateCustomCover(
+                video = current.video,
+                analysis = current.analysis,
+                characterRefBitmap = _characterRefBitmap.value,
+                characterDescription = _characterDescription.value,
+                headlineTextPt = _coverHeadlineInput.value,
+                chosenAngleHint = _anglePivotInput.value,
+            )
+            result.fold(
+                onSuccess = { bitmap ->
+                    if ((_analysisState.value as? AnalysisUiState.Success)?.video?.videoId == current.video.videoId) {
+                        _generatedCoverBitmap.value = bitmap
+                    }
+                    _coverStudioState.value = CoverStudioUiState.Idle
+                },
+                onFailure = { error ->
+                    _coverStudioState.value = CoverStudioUiState.Error(
+                        error.localizedMessage ?: "Falha ao gerar capa personalizada."
+                    )
+                }
+            )
+        }
+    }
+
+    fun generateProductionProject() {
+        val current = _analysisState.value as? AnalysisUiState.Success ?: return
+        if (_productionProjectState.value is ProductionProjectUiState.Loading) return
+        viewModelScope.launch {
+            _productionProjectState.value = ProductionProjectUiState.Loading(generatedChars = 0)
+            val result = repository.generateAndSaveProductionProject(
+                video = current.video,
+                analysis = current.analysis,
+                characterDescription = _characterDescription.value,
+                angleOverride = _anglePivotInput.value,
+                headlineOverride = _ctrTitleInput.value.ifBlank { _coverHeadlineInput.value },
+                onProgressChars = { chars ->
+                    _productionProjectState.update { state ->
+                        if (state is ProductionProjectUiState.Loading) {
+                            state.copy(generatedChars = chars)
+                        } else {
+                            state
+                        }
+                    }
+                },
+            )
+            result.fold(
+                onSuccess = { updatedAnalysis ->
+                    _analysisState.update { state ->
+                        if (state is AnalysisUiState.Success && state.video.videoId == current.video.videoId) {
+                            AnalysisUiState.Success(current.video, updatedAnalysis)
+                        } else {
+                            state
+                        }
+                    }
+                    _productionProjectState.value = ProductionProjectUiState.Idle
+                },
+                onFailure = { error ->
+                    _productionProjectState.value = ProductionProjectUiState.Error(
+                        error.localizedMessage ?: "Não foi possível gerar o projeto completo IA."
                     )
                 }
             )

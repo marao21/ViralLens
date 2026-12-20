@@ -11,6 +11,7 @@ import com.example.data.model.Formatters
 import com.example.data.model.NicheFormula
 import com.example.data.model.NicheRadarResult
 import com.example.data.model.PlaybookStep
+import com.example.data.model.ScoringMath
 import com.example.data.model.ScriptBlockGuide
 import com.example.data.model.ViralAnalysis
 import com.example.data.model.ViralPillarScores
@@ -227,7 +228,13 @@ class ViralAiAnalyzer {
             "Você é um estrategista sênior de crescimento no YouTube e analista forense de viralização. " +
                 "Responda sempre em Português do Brasil com profundidade real, linguagem clara, editorial e zero clichês vagos. " +
                 "Quando receber a imagem da thumbnail, descreva elementos visuais REAIS que você vê na imagem (cores, rostos, objetos, texto, contraste, composição). " +
-                "Conecte cada afirmação aos dados reais do vídeo (título, canal, views, curtidas, comentários, taxa de engajamento, duração, descrição e tags)."
+                "Conecte cada afirmação aos dados reais do vídeo (título, canal, views, curtidas, comentários, taxa de engajamento, duração, descrição e tags). " +
+                "Para pontuar os 6 pilares (0 a 100), siga SEMPRE esta rubrica fixa:\n" +
+                "• 0–44: fraco ou ausente para viralizar.\n" +
+                "• 45–64: mediano, depende de sorte ou base existente.\n" +
+                "• 65–79: sólido, acima da média do nicho.\n" +
+                "• 80–91: muito forte, alto poder de clique/retenção comprovado.\n" +
+                "• 92–100: excepcional, nível fenômeno global."
         )
     }
 
@@ -869,10 +876,21 @@ class ViralAiAnalyzer {
         } else {
             BrazilZeroSubBlueprint()
         }
+        val scores = ViralPillarScores(
+            hookScore = scoresObj.optInt("hookScore", 70).coerceIn(0, 100),
+            thumbnailScore = scoresObj.optInt("thumbnailScore", 70).coerceIn(0, 100),
+            titleScore = scoresObj.optInt("titleScore", 70).coerceIn(0, 100),
+            emotionScore = scoresObj.optInt("emotionScore", 70).coerceIn(0, 100),
+            retentionScore = scoresObj.optInt("retentionScore", 70).coerceIn(0, 100),
+            shareabilityScore = scoresObj.optInt("shareabilityScore", 70).coerceIn(0, 100),
+        )
+        // Always derive headline score & classification mathematically from the 6 pillar scores
+        val deterministicScore = ScoringMath.computeOverallViralScore(scores)
+        val deterministicClassification = ScoringMath.classifyViralScore(deterministicScore)
         return ViralAnalysis(
             videoId = videoId,
-            overallViralScore = obj.optInt("overallViralScore", 80).coerceIn(0, 100),
-            classification = obj.optString("classification", "Alta Tração"),
+            overallViralScore = deterministicScore,
+            classification = deterministicClassification,
             detectedNiche = obj.optString("detectedNiche", "Geral"),
             originCountry = obj.optString("originCountry", ""),
             executiveSummary = obj.optString("executiveSummary", ""),
@@ -889,14 +907,7 @@ class ViralAiAnalyzer {
             saturationAndAdaptation = obj.optString("saturationAndAdaptation", ""),
             customNicheTip = obj.optString("customNicheTip", ""),
             keyTakeawayQuote = obj.optString("keyTakeawayQuote", ""),
-            scores = ViralPillarScores(
-                hookScore = scoresObj.optInt("hookScore", 75).coerceIn(0, 100),
-                thumbnailScore = scoresObj.optInt("thumbnailScore", 75).coerceIn(0, 100),
-                titleScore = scoresObj.optInt("titleScore", 75).coerceIn(0, 100),
-                emotionScore = scoresObj.optInt("emotionScore", 75).coerceIn(0, 100),
-                retentionScore = scoresObj.optInt("retentionScore", 75).coerceIn(0, 100),
-                shareabilityScore = scoresObj.optInt("shareabilityScore", 75).coerceIn(0, 100),
-            ),
+            scores = scores,
             brazilBlueprint = blueprint,
             analyzedAtMillis = System.currentTimeMillis(),
         )

@@ -8,10 +8,13 @@ import com.example.data.model.BrazilZeroSubBlueprint
 import com.example.data.model.ChannelMiniVideo
 import com.example.data.model.ChannelOutlierReport
 import com.example.data.model.ChannelSpyReport
+import com.example.data.model.CharacterSheet
 import com.example.data.model.CommentMiningReport
 import com.example.data.model.DeepIntelligencePack
 import com.example.data.model.EmotionalTrigger
 import com.example.data.model.PlaybookStep
+import com.example.data.model.ProductionProjectPack
+import com.example.data.model.ProductionScene
 import com.example.data.model.ScriptBlockGuide
 import com.example.data.model.TitleCtrEvaluation
 import com.example.data.model.ViralAnalysis
@@ -139,6 +142,9 @@ object AnalysisJsonCodec {
         if (analysis.lastCtrEvaluation.isPopulated) {
             put("lastCtrEvaluation", encodeCtrEvaluation(analysis.lastCtrEvaluation))
         }
+        if (analysis.productionProject.isPopulated) {
+            put("productionProject", encodeProductionProject(analysis.productionProject))
+        }
         put("analyzedAtMillis", analysis.analyzedAtMillis)
     }.toString()
 
@@ -219,6 +225,7 @@ object AnalysisJsonCodec {
             anglePivotPlan = decodeAnglePivot(obj.optJSONObject("anglePivotPlan")),
             deepIntelligence = decodeDeepIntelligence(obj.optJSONObject("deepIntelligence")),
             lastCtrEvaluation = decodeCtrEvaluation(obj.optJSONObject("lastCtrEvaluation")),
+            productionProject = decodeProductionProject(obj.optJSONObject("productionProject")),
             analyzedAtMillis = obj.optLong("analyzedAtMillis", System.currentTimeMillis()),
         )
     }
@@ -487,6 +494,84 @@ object AnalysisJsonCodec {
             diagnosis = obj.optString("diagnosis", ""),
             upgradedTitles = upgraded,
             evaluatedAtMillis = obj.optLong("evaluatedAtMillis", System.currentTimeMillis()),
+        )
+    }
+
+    private fun encodeProductionProject(project: ProductionProjectPack): JSONObject = JSONObject().apply {
+        put("projectTitle", project.projectTitle)
+        put("basedOnAngle", project.basedOnAngle)
+        put("targetDuration", project.targetDuration)
+        put("visualStyleLock", project.visualStyleLock)
+        put("characterSheet", JSONObject().apply {
+            val cs = project.characterSheet
+            put("name", cs.name)
+            put("appearance", cs.appearance)
+            put("outfit", cs.outfit)
+            put("expressionStyle", cs.expressionStyle)
+            put("negativePrompt", cs.negativePrompt)
+        })
+        put("thumbnailPrompt", project.thumbnailPrompt)
+        put("voiceDirection", project.voiceDirection)
+        put("scenes", JSONArray().apply {
+            project.scenes.forEach { s ->
+                put(JSONObject().apply {
+                    put("sceneNumber", s.sceneNumber)
+                    put("timeRange", s.timeRange)
+                    put("shotType", s.shotType)
+                    put("voiceScriptPt", s.voiceScriptPt)
+                    put("aiVideoPrompt", s.aiVideoPrompt)
+                    put("sfxAndTransition", s.sfxAndTransition)
+                    put("onScreenText", s.onScreenText)
+                })
+            }
+        })
+        put("errorPreventionChecklist", JSONArray(project.errorPreventionChecklist))
+        put("generatedAtMillis", project.generatedAtMillis)
+    }
+
+    private fun decodeProductionProject(obj: JSONObject?): ProductionProjectPack {
+        if (obj == null) return ProductionProjectPack()
+        val csObj = obj.optJSONObject("characterSheet")
+        val cs = if (csObj != null) {
+            CharacterSheet(
+                name = csObj.optString("name", ""),
+                appearance = csObj.optString("appearance", ""),
+                outfit = csObj.optString("outfit", ""),
+                expressionStyle = csObj.optString("expressionStyle", ""),
+                negativePrompt = csObj.optString("negativePrompt", ""),
+            )
+        } else {
+            CharacterSheet()
+        }
+        val scenesArr = obj.optJSONArray("scenes") ?: JSONArray()
+        val scenes = (0 until scenesArr.length()).mapNotNull { i ->
+            scenesArr.optJSONObject(i)?.let { s ->
+                ProductionScene(
+                    sceneNumber = s.optInt("sceneNumber", i + 1),
+                    timeRange = s.optString("timeRange", ""),
+                    shotType = s.optString("shotType", ""),
+                    voiceScriptPt = s.optString("voiceScriptPt", ""),
+                    aiVideoPrompt = s.optString("aiVideoPrompt", ""),
+                    sfxAndTransition = s.optString("sfxAndTransition", ""),
+                    onScreenText = s.optString("onScreenText", ""),
+                )
+            }
+        }
+        val checklistArr = obj.optJSONArray("errorPreventionChecklist") ?: JSONArray()
+        val checklist = (0 until checklistArr.length()).mapNotNull {
+            checklistArr.optString(it).takeIf(String::isNotBlank)
+        }
+        return ProductionProjectPack(
+            projectTitle = obj.optString("projectTitle", ""),
+            basedOnAngle = obj.optString("basedOnAngle", ""),
+            targetDuration = obj.optString("targetDuration", ""),
+            visualStyleLock = obj.optString("visualStyleLock", ""),
+            characterSheet = cs,
+            thumbnailPrompt = obj.optString("thumbnailPrompt", ""),
+            voiceDirection = obj.optString("voiceDirection", ""),
+            scenes = scenes,
+            errorPreventionChecklist = checklist,
+            generatedAtMillis = obj.optLong("generatedAtMillis", System.currentTimeMillis()),
         )
     }
 }

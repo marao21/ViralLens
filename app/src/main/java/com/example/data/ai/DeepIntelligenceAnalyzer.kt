@@ -8,6 +8,7 @@ import com.example.data.model.ChannelSpyReport
 import com.example.data.model.CommentMiningReport
 import com.example.data.model.DeepIntelligencePack
 import com.example.data.model.Formatters
+import com.example.data.model.ScoringMath
 import com.example.data.model.TitleCtrEvaluation
 import com.example.data.model.VideoComment
 import com.example.data.model.ViralAnalysis
@@ -138,8 +139,15 @@ class DeepIntelligenceAnalyzer {
             modelName = modelName,
             systemInstruction = content {
                 text(
-                    "Você é um especialista implacável em CTR (taxa de clique) e psicologia de feed do YouTube no Brasil. " +
-                        "Avalie o título do usuário de forma honesta e direta, comparando com os concorrentes reais mostrados no feed."
+                    "Você é um auditor técnico e consistente de CTR (taxa de clique) no YouTube Brasil. " +
+                        "Avalie o título usando SEMPRE esta rubrica fixa de 0 a 100 (não chute valores aleatórios):\n" +
+                        "• Clareza em 1s (clarityScore): 0–30 se usar pronomes vagos ('eles', 'isso', 'aquilo') ou esconder o tema/artista/nicho; " +
+                        "31–55 se o tema ficar meio confuso; 56–79 se der para entender rápido; 80–100 se o objeto/tema/promessa ficar claro em 1 segundo no celular.\n" +
+                        "• Curiosidade (curiosityScore): 0–30 se for genérico/clichê ('chocou todo mundo', 'incrível'); " +
+                        "31–55 se despertar interesse leve; 56–79 se abrir uma pergunta real; 80–100 se criar lacuna específica impossível de ignorar.\n" +
+                        "• Impacto emocional (emotionScore): 0–30 se for frio/vazio/clickbait gasto; " +
+                        "31–55 se tiver emoção moderada; 56–79 se acionar surpresa, urgência, tensão ou identificação real; 80–100 se tiver alta carga emocional específica ao nicho.\n" +
+                        "Penalize rigorosamente títulos desconectados do nicho ou vagos para um canal com 0 inscritos."
                 )
             },
             generationConfig = generationConfig {
@@ -308,6 +316,7 @@ class DeepIntelligenceAnalyzer {
 
                 val topBr = brCompetitors.maxOfOrNull { it.viewCount } ?: 0L
                 val avgBr = if (brCompetitors.isNotEmpty()) brCompetitors.map { it.viewCount }.average().toLong() else 0L
+                val blueOcean = obj.optInt("blueOceanScore", 65).coerceIn(0, 100)
 
                 val pack = DeepIntelligencePack(
                     channelOutlier = channelOutlier,
@@ -323,8 +332,8 @@ class DeepIntelligenceAnalyzer {
                         similarVideosFound = brCompetitors.size,
                         topBrViews = topBr,
                         avgBrViews = avgBr,
-                        blueOceanScore = obj.optInt("blueOceanScore", 65).coerceIn(0, 100),
-                        verdictLabel = obj.optString("saturationVerdict", "Espaço Aberto"),
+                        blueOceanScore = blueOcean,
+                        verdictLabel = ScoringMath.classifyBlueOceanScore(blueOcean),
                         strategicAdvice = obj.optString("saturationAdvice", ""),
                         competitors = brCompetitors.take(5),
                     ),
@@ -390,14 +399,20 @@ class DeepIntelligenceAnalyzer {
                 } else {
                     emptyList()
                 }
+                val curiosity = obj.optInt("curiosityScore", 50).coerceIn(0, 100)
+                val clarity = obj.optInt("clarityScore", 50).coerceIn(0, 100)
+                val emotion = obj.optInt("emotionScore", 50).coerceIn(0, 100)
+                // Always derive overall CTR score & verdict mathematically so the headline matches the 3 bars
+                val deterministicCtr = ScoringMath.computeCtrScore(curiosity, clarity, emotion)
+                val deterministicVerdict = ScoringMath.classifyCtrScore(deterministicCtr)
                 Result.success(
                     TitleCtrEvaluation(
                         testedTitle = cleanTitle,
-                        ctrScore = obj.optInt("ctrScore", 70).coerceIn(0, 100),
-                        curiosityScore = obj.optInt("curiosityScore", 70).coerceIn(0, 100),
-                        clarityScore = obj.optInt("clarityScore", 70).coerceIn(0, 100),
-                        emotionScore = obj.optInt("emotionScore", 70).coerceIn(0, 100),
-                        verdict = obj.optString("verdict", "Bom Potencial"),
+                        ctrScore = deterministicCtr,
+                        curiosityScore = curiosity,
+                        clarityScore = clarity,
+                        emotionScore = emotion,
+                        verdict = deterministicVerdict,
                         diagnosis = obj.optString("diagnosis", ""),
                         upgradedTitles = upgraded,
                         evaluatedAtMillis = System.currentTimeMillis(),

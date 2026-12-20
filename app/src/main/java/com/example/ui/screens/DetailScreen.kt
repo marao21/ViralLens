@@ -1,6 +1,7 @@
 package com.example.ui.screens
 
 import android.content.Intent
+import android.graphics.Bitmap
 import android.net.Uri
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.animateFloatAsState
@@ -97,15 +98,19 @@ import com.example.data.model.ViralVideo
 import com.example.ui.AnalysisUiState
 import com.example.ui.AnglePivotUiState
 import com.example.ui.BrazilAdaptUiState
+import com.example.ui.CoverStudioUiState
 import com.example.ui.CtrEvalUiState
 import com.example.ui.DeepIntelUiState
+import com.example.ui.ProductionProjectUiState
 import com.example.ui.components.AnglePivotSection
 import com.example.ui.components.BrazilBlueprintSection
+import com.example.ui.components.CoverStudioSection
 import com.example.ui.components.CtrFeedSimulatorSection
 import com.example.ui.components.DeepIntelligenceSection
 import com.example.ui.components.EmbeddedYouTubePlayer
 import com.example.ui.components.InAppVideoPlayerDialog
 import com.example.ui.components.MetricChipBox
+import com.example.ui.components.ProductionProjectSection
 import com.example.ui.components.SignalBadge
 import com.example.ui.components.ViralRadarChart
 import com.example.ui.components.ViralScoreGauge
@@ -130,6 +135,12 @@ fun DetailScreen(
     deepIntelState: DeepIntelUiState,
     ctrTitleInput: String,
     ctrEvalState: CtrEvalUiState,
+    characterRefBitmap: Bitmap?,
+    characterDescription: String,
+    coverHeadlineInput: String,
+    generatedCoverBitmap: Bitmap?,
+    coverStudioState: CoverStudioUiState,
+    productionProjectState: ProductionProjectUiState,
     onBack: () -> Unit,
     onReanalyze: (ViralVideo) -> Unit,
     onSendQuestion: (String) -> Unit,
@@ -140,6 +151,12 @@ fun DetailScreen(
     onRunDeepIntelligence: () -> Unit,
     onCtrTitleChange: (String) -> Unit,
     onEvaluateCtr: (String) -> Unit,
+    onPickCharacterUri: (Uri?) -> Unit,
+    onClearCharacterPhoto: () -> Unit,
+    onCharacterDescriptionChange: (String) -> Unit,
+    onCoverHeadlineChange: (String) -> Unit,
+    onGenerateCover: () -> Unit,
+    onGenerateProductionProject: () -> Unit,
 ) {
     val context = LocalContext.current
     val listState = rememberLazyListState()
@@ -975,6 +992,36 @@ fun DetailScreen(
                             uiState = ctrEvalState,
                             onTitleInputChange = onCtrTitleChange,
                             onEvaluateClick = onEvaluateCtr,
+                            customThumbnailBitmap = generatedCoverBitmap,
+                        )
+                    }
+
+                    // Custom 16:9 Cover Studio with user's own character
+                    item(key = "cover_studio") {
+                        CoverStudioSection(
+                            characterRefBitmap = characterRefBitmap,
+                            characterDescription = characterDescription,
+                            headlineInput = coverHeadlineInput,
+                            generatedCoverBitmap = generatedCoverBitmap,
+                            uiState = coverStudioState,
+                            onPickCharacterUri = onPickCharacterUri,
+                            onClearCharacterPhoto = onClearCharacterPhoto,
+                            onCharacterDescriptionChange = onCharacterDescriptionChange,
+                            onHeadlineChange = onCoverHeadlineChange,
+                            onGenerateCover = onGenerateCover,
+                        )
+                    }
+
+                    // Zero-Error Full AI Production Project (VIDEO.md)
+                    item(key = "production_project") {
+                        ProductionProjectSection(
+                            video = analysisState.video,
+                            analysis = analysis,
+                            project = analysis.productionProject,
+                            characterDescription = characterDescription,
+                            uiState = productionProjectState,
+                            onCharacterDescriptionChange = onCharacterDescriptionChange,
+                            onGenerateProject = onGenerateProductionProject,
                         )
                     }
 
@@ -1364,6 +1411,10 @@ private fun shareReport(context: android.content.Context, video: ViralVideo, ana
             appendLine()
             appendLine("SIMULADOR DE CTR: \"${ctr.testedTitle}\" — Nota ${ctr.ctrScore}/100")
             if (ctr.diagnosis.isNotBlank()) appendLine(ctr.diagnosis)
+        }
+        if (analysis.productionProject.isPopulated) {
+            appendLine()
+            appendLine(analysis.productionProject.toVideoMarkdown(video, analysis))
         }
         appendLine()
         appendLine("Vídeo: ${video.youtubeUrl}")
