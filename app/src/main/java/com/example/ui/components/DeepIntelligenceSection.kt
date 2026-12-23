@@ -114,7 +114,7 @@ fun DeepIntelligenceSection(
                         color = SignalMint,
                     )
                     Text(
-                        text = "Outlier vs. mediana, comentários, Oceano Azul BR e espião do canal",
+                        text = "Outlier vs. mediana, comentários, Oceano Azul BR, 5 países e espião do canal",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -486,6 +486,114 @@ fun DeepIntelligenceSection(
                                         )
                                     },
                                 )
+                            }
+                        }
+                    }
+                }
+
+                // E. Multi-Country Presence Check ("Já existe em outros países?")
+                if (pack.globalPresence.isNotEmpty()) {
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outline)
+                    val availableCountries = pack.globalPresence
+                        .filter { it.isAvailableToMake }
+                        .map { it.countryName.substringBefore(" (") }
+                    val strongCountries = pack.globalPresence
+                        .filter { !it.isAvailableToMake }
+                        .map { it.countryName.substringBefore(" (") }
+
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text(
+                            text = "5. Já existe em outros países?",
+                            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                            color = SignalCyan,
+                        )
+                        val summaryLine = buildString {
+                            if (availableCountries.isNotEmpty()) {
+                                append("Mais livre em: ${availableCountries.joinToString(", ")}")
+                            }
+                            if (strongCountries.isNotEmpty()) {
+                                if (isNotEmpty()) append(" • ")
+                                append("Já existe forte em: ${strongCountries.joinToString(", ")}")
+                            }
+                        }
+                        if (summaryLine.isNotBlank()) {
+                            Text(
+                                text = summaryLine,
+                                style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Medium),
+                                color = if (availableCountries.isNotEmpty()) SignalMint else SignalAmber,
+                            )
+                        }
+                        Text(
+                            text = "Verifica o tema central em 5 mercados (mesmo em ângulos diferentes) com dados reais do YouTube.",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+
+                        pack.globalPresence.forEach { cp ->
+                            val badgeColor = when {
+                                cp.statusLabel.startsWith("Livre") -> SignalMint
+                                cp.statusLabel.startsWith("Pouca") -> SignalCyan
+                                cp.statusLabel.startsWith("Moderado") -> SignalAmber
+                                else -> SignalCoral
+                            }
+                            Surface(
+                                shape = RoundedCornerShape(12.dp),
+                                color = Obsidian.copy(alpha = 0.72f),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .border(1.dp, badgeColor.copy(alpha = 0.36f), RoundedCornerShape(12.dp))
+                                    .testTag("country_presence_${cp.countryCode}"),
+                            ) {
+                                Column(
+                                    modifier = Modifier.padding(10.dp),
+                                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                                ) {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically,
+                                    ) {
+                                        Text(
+                                            text = cp.countryName,
+                                            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                                            color = WarmWhite,
+                                        )
+                                        SignalBadge(
+                                            text = cp.statusLabel,
+                                            color = badgeColor,
+                                        )
+                                    }
+                                    val statsLine = if (cp.topViews > 0L) {
+                                        "${cp.similarVideosFound} parecidos • maior: ${Formatters.compactNumber(cp.topViews)} views"
+                                    } else {
+                                        "${cp.similarVideosFound} parecidos encontrados"
+                                    }
+                                    Text(
+                                        text = "Busca: \"${cp.searchQuery}\" • $statsLine",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                    cp.topMatches.forEach { match ->
+                                        MiniVideoRow(
+                                            title = match.title,
+                                            subtitle = "${match.channelTitle} • ${Formatters.compactNumber(match.viewCount)} views",
+                                            thumbnailUrl = match.thumbnailUrl,
+                                            badgeColor = badgeColor,
+                                            onClick = {
+                                                onWatchVideo(
+                                                    ViralVideo(
+                                                        videoId = match.videoId,
+                                                        title = match.title,
+                                                        channelTitle = match.channelTitle,
+                                                        thumbnailUrl = match.thumbnailUrl,
+                                                        viewCount = match.viewCount,
+                                                        regionCode = cp.countryCode,
+                                                    )
+                                                )
+                                            },
+                                        )
+                                    }
+                                }
                             }
                         }
                     }

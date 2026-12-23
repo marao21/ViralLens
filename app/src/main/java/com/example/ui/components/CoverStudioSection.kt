@@ -35,6 +35,7 @@ import androidx.compose.material.icons.rounded.AddPhotoAlternate
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.Image
 import androidx.compose.material.icons.rounded.Share
@@ -60,10 +61,15 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.example.data.ai.CoverStudioGenerator
+import com.example.data.model.ViralAnalysis
+import com.example.data.model.ViralVideo
 import com.example.ui.CoverStudioUiState
 import com.example.ui.theme.Obsidian
 import com.example.ui.theme.SignalAmber
@@ -77,6 +83,8 @@ import kotlinx.coroutines.withContext
 
 @Composable
 fun CoverStudioSection(
+    video: ViralVideo,
+    analysis: ViralAnalysis,
     characterRefBitmap: Bitmap?,
     characterDescription: String,
     headlineInput: String,
@@ -90,6 +98,7 @@ fun CoverStudioSection(
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
+    val clipboard = LocalClipboardManager.current
     val scope = rememberCoroutineScope()
     var savedUri by remember(generatedCoverBitmap) { mutableStateOf<Uri?>(null) }
     var isSaving by remember { mutableStateOf(false) }
@@ -135,12 +144,12 @@ fun CoverStudioSection(
                 }
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = "Estúdio de Capa 16:9 (Seu Personagem)",
+                        text = "Estúdio de Capa 16:9 (Gemini)",
                         style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
                         color = WarmWhite,
                     )
                     Text(
-                        text = "Mantém a composição viral da referência com o visual do seu vídeo — e já atualiza a prévia VOCÊ no Simulador de CTR",
+                        text = "Motor: Gemini Nano Banana 2.1 (exige plano Blaze no Firebase) • Mantém a composição viral e já atualiza a prévia VOCÊ no Simulador de CTR",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -288,6 +297,107 @@ fun CoverStudioSection(
                             "Gerar Capa 16:9 parecida"
                         },
                         style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                    )
+                }
+            }
+
+            val copyPromptToClipboard = {
+                val prompt = CoverStudioGenerator.buildCoverPrompt(
+                    video = video,
+                    analysis = analysis,
+                    hasReferenceThumb = true,
+                    hasCharacterPhoto = characterRefBitmap != null,
+                    characterDescription = characterDescription,
+                    headlineTextPt = headlineInput,
+                )
+                clipboard.setText(AnnotatedString(prompt))
+                Toast.makeText(
+                    context,
+                    "Prompt mestre copiado! Cole no Gemini/Midjourney junto com a capa do concorrente.",
+                    Toast.LENGTH_LONG,
+                ).show()
+            }
+
+            OutlinedButton(
+                onClick = copyPromptToClipboard,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(48.dp)
+                    .testTag("cover_copy_gemini_prompt_button"),
+                shape = RoundedCornerShape(14.dp),
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.ContentCopy,
+                    contentDescription = null,
+                    modifier = Modifier.size(16.dp),
+                    tint = SignalCyan,
+                )
+                Spacer(Modifier.width(8.dp))
+                Text(
+                    text = "Copiar prompt mestre da capa",
+                    style = MaterialTheme.typography.labelLarge,
+                    color = WarmWhite,
+                )
+            }
+
+            // Full THUMBNAIL_MASTER.md uniting ALL analysis + competitor's cover breakdown
+            val masterThumbMd = remember(
+                video.videoId,
+                analysis.thumbnailVisualAnalysis,
+                analysis.anglePivotPlan.newAngleName,
+                analysis.productionProject.thumbnailPrompt,
+                analysis.prePublishAudit.generatedAtMillis,
+                characterRefBitmap != null,
+                characterDescription,
+                headlineInput,
+            ) {
+                CoverStudioGenerator.buildMasterThumbnailMarkdown(
+                    video = video,
+                    analysis = analysis,
+                    hasCharacterPhoto = characterRefBitmap != null,
+                    characterDescription = characterDescription,
+                    headlineTextPt = headlineInput,
+                )
+            }
+            val masterThumbFileName = remember(video.title) {
+                MarkdownExportHelper.safeFileName("THUMBNAIL_MASTER", video.title)
+            }
+            CorrectionMarkdownActionCard(
+                title = "Prompt Mestre da Capa (.md)",
+                subtitle = "Junta TUDO da análise + capa do concorrente para gerar uma capa superior em qualquer IA.",
+                fileName = masterThumbFileName,
+                markdown = masterThumbMd,
+                testTagPrefix = "cover_master",
+            )
+
+            val competitorThumbUrl = video.highResThumbnailUrl.ifBlank { video.thumbnailUrl }
+            if (competitorThumbUrl.startsWith("https://")) {
+                OutlinedButton(
+                    onClick = {
+                        runCatching {
+                            context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(competitorThumbUrl)))
+                        }.onFailure {
+                            Toast.makeText(context, "Não foi possível abrir a imagem do concorrente.", Toast.LENGTH_SHORT).show()
+                        }
+                    },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(48.dp)
+                        .testTag("cover_open_competitor_thumb_button"),
+                    shape = RoundedCornerShape(14.dp),
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Download,
+                        contentDescription = null,
+                        modifier = Modifier.size(16.dp),
+                        tint = SignalAmber,
+                    )
+                    Spacer(Modifier.width(8.dp))
+                    Text(
+                        text = "Abrir capa do concorrente (para salvar/anexar)",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = WarmWhite,
+                        maxLines = 1,
                     )
                 }
             }

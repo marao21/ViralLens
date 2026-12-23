@@ -1,6 +1,9 @@
 package com.example
 
 import com.example.data.local.AnalysisJsonCodec
+import com.example.data.local.ChannelProfileStore
+import com.example.data.model.ChannelIdentifier
+import com.example.data.model.ChannelMatchProfile
 import com.example.data.model.CharacterSheet
 import com.example.data.model.EmotionalTrigger
 import com.example.data.model.PlaybookStep
@@ -12,6 +15,7 @@ import com.example.data.model.TitleCtrEvaluation
 import com.example.data.model.ViralAnalysis
 import com.example.data.model.ViralPillarScores
 import com.example.data.model.ViralVideo
+import com.example.data.model.YouTubeChannelParser
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -136,6 +140,10 @@ class ViralLensConsistencyTest {
             projectTitle = "O Teste Real Que Ninguém Fez no Brasil",
             basedOnAngle = "Comparativo prático Brasil vs Gringa",
             targetDuration = "8 min",
+            masterAiInstruction = "Refaça o vídeo mantendo o gancho de contraste em 3s, usando o personagem Lucas com jaqueta preta fixa e nosso ângulo Brasil vs Gringa.",
+            whatMadeItViral = listOf("Outlier alto de visualizações vs inscritos", "Contraste imediato no gancho inicial"),
+            keepVsChangeSummary = "Manter: ritmo de revelação. Mudar: trazer exemplos reais do Brasil.",
+            titleOptions = listOf("Testei por 24h no Brasil e deu nisso", "Gringa vs Brasil: quem venceu?"),
             visualStyleLock = "35mm cinematic, teal and amber rim light, shallow depth of field",
             characterSheet = CharacterSheet(
                 name = "Lucas",
@@ -146,6 +154,7 @@ class ViralLensConsistencyTest {
             ),
             thumbnailPrompt = "Close-up shocked 30yo Brazilian man in black bomber jacket, split teal-amber glow, 16:9",
             voiceDirection = "Tom firme e conversado, pausas antes das revelações.",
+            editingAndPacingGuide = "Cortes secos a cada 2,5s com zoom suave e legenda destacada.",
             scenes = listOf(
                 ProductionScene(
                     sceneNumber = 1,
@@ -189,6 +198,10 @@ class ViralLensConsistencyTest {
         assertTrue(decoded.productionProject.isPopulated)
         assertEquals(project.projectTitle, decoded.productionProject.projectTitle)
         assertEquals("black matte bomber jacket over white tee", decoded.productionProject.characterSheet.outfit)
+        assertEquals(project.masterAiInstruction, decoded.productionProject.masterAiInstruction)
+        assertEquals(2, decoded.productionProject.whatMadeItViral.size)
+        assertEquals(2, decoded.productionProject.titleOptions.size)
+        assertEquals(project.editingAndPacingGuide, decoded.productionProject.editingAndPacingGuide)
         assertEquals(1, decoded.productionProject.scenes.size)
         assertEquals("24 HORAS DEPOIS", decoded.productionProject.scenes.first().onScreenText)
 
@@ -200,9 +213,50 @@ class ViralLensConsistencyTest {
         // Markdown export check
         val md = decoded.productionProject.toVideoMarkdown(video, decoded)
         assertTrue(md.contains("# VIDEO.md — O Teste Real Que Ninguém Fez no Brasil"))
+        assertTrue(md.contains("Instrução Master para a IA"))
+        assertTrue(md.contains("Base Real da API do YouTube"))
+        assertTrue(md.contains("O Que Fez Este Vídeo Viralizar"))
+        assertTrue(md.contains("Manter vs O Que Mudar"))
+        assertTrue(md.contains("Títulos Recomendados"))
         assertTrue(md.contains("Trava de Estilo Visual"))
         assertTrue(md.contains("Negative Prompt"))
+        assertTrue(md.contains("Edição & Ritmo"))
         assertTrue(md.contains("Cena 1 — 0:00–0:05"))
         assertTrue(md.contains("Checklist Anti-Erro"))
+    }
+
+    @Test
+    fun channelParserHandlesAllCommonFormatsAndProfileRoundTrips() {
+        val handle = YouTubeChannelParser.parse("https://www.youtube.com/@MeuCanalHumor/videos")
+        assertTrue(handle is ChannelIdentifier.Handle)
+        assertEquals("MeuCanalHumor", (handle as ChannelIdentifier.Handle).handle)
+
+        val bareHandle = YouTubeChannelParser.parse("@humorbrasil")
+        assertTrue(bareHandle is ChannelIdentifier.Handle)
+        assertEquals("humorbrasil", (bareHandle as ChannelIdentifier.Handle).handle)
+
+        val idUrl = YouTubeChannelParser.parse("https://youtube.com/channel/UC_x5XG1OV2P6uZZ5FSM9Ttw")
+        assertTrue(idUrl is ChannelIdentifier.ChannelId)
+        assertEquals("UC_x5XG1OV2P6uZZ5FSM9Ttw", (idUrl as ChannelIdentifier.ChannelId).id)
+
+        val name = YouTubeChannelParser.parse("Canal de Comédia")
+        assertTrue(name is ChannelIdentifier.SearchQuery)
+
+        val profile = ChannelMatchProfile(
+            inputRaw = "@humorbrasil",
+            channelId = "UC_x5XG1OV2P6uZZ5FSM9Ttw",
+            channelTitle = "Humor Brasil",
+            detectedNiche = "Entretenimento com Humor",
+            primaryCategoryId = "23",
+            secondaryCategoryIds = listOf("24"),
+            searchKeywords = listOf("esquete humor", "pegadinha engraçada"),
+            contentTone = "Leve e irônico",
+            whyTheseMatch = "Prioriza virais de comédia e entretenimento rápido.",
+        )
+        val decoded = ChannelProfileStore.decodeProfile(ChannelProfileStore.encodeProfile(profile))
+        assertEquals(profile.channelTitle, decoded.channelTitle)
+        assertEquals(profile.detectedNiche, decoded.detectedNiche)
+        assertEquals(listOf("23", "24"), decoded.allCategoryIds)
+        assertEquals(2, decoded.searchKeywords.size)
     }
 }

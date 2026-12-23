@@ -1,5 +1,6 @@
 package com.example.ui.screens
 
+import android.net.Uri
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -44,13 +45,17 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInParent
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.testTag
@@ -61,11 +66,32 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
 import com.example.R
+import android.graphics.Bitmap
+import com.example.data.model.AbThumbnailSlot
+import com.example.data.model.ChannelBrandKit
 import com.example.data.model.Formatters
+import com.example.data.model.UploadedThumbnailMetadata
+import com.example.data.model.UploadedVideoMetadata
 import com.example.data.model.ViralVideo
+import com.example.ui.ChannelDiagnosticUiState
 import com.example.ui.PreviewUiState
+import com.example.ui.ShortsClipUiState
+import com.example.ui.StudioAuditUiState
+import com.example.ui.ThumbnailAbTestUiState
+import com.example.ui.ThumbnailAuditUiState
+import com.example.ui.UploadedVideoAuditUiState
+import com.example.ui.components.ChannelBrandKitCard
+import com.example.ui.components.ChannelDiagnosticCard
 import com.example.ui.components.InAppVideoPlayerDialog
+import com.example.ui.components.ShortsClipExtractorCard
 import com.example.ui.components.SignalBadge
+import com.example.ui.components.StudioAuditCard
+import com.example.ui.components.ThumbnailAbTestCard
+import com.example.ui.components.ThumbnailAuditCard
+import com.example.ui.components.UploadedVideoAuditCard
+import com.example.ui.components.WhatsNewGuideCard
+import com.example.ui.components.defaultNewFeatureShortcuts
+import kotlinx.coroutines.launch
 import com.example.ui.theme.Obsidian
 import com.example.ui.theme.SignalAmber
 import com.example.ui.theme.SignalCoral
@@ -83,17 +109,74 @@ fun AnalyzeScreen(
     onClear: () -> Unit,
     onFetchPreview: () -> Unit,
     onStartAnalysis: (ViralVideo) -> Unit,
+    uploadedVideoMetadata: UploadedVideoMetadata?,
+    uploadedVideoAuditState: UploadedVideoAuditUiState,
+    vlcFrameCount: Int,
+    onSaveVlcFrames: (frames: List<Pair<Long, Bitmap>>, detectedDurationMs: Long, preview: Bitmap?) -> Unit,
+    onPickUploadedVideoUri: (Uri?) -> Unit,
+    onClearUploadedVideo: () -> Unit,
+    onAnalyzeUploadedVideo: (plannedTitle: String, targetNiche: String, spokenTranscript: String, usedChannelsRaw: String) -> Unit,
+    uploadedThumbnailMetadata: UploadedThumbnailMetadata?,
+    thumbnailAuditState: ThumbnailAuditUiState,
+    onPickThumbnailAuditUri: (Uri?) -> Unit,
+    onClearThumbnailAudit: () -> Unit,
+    onAnalyzeThumbnailAudit: (videoTitle: String, targetNiche: String) -> Unit,
+    channelBrandKit: ChannelBrandKit,
+    onSaveChannelBrandKit: (ChannelBrandKit) -> Unit,
+    abSlotA: AbThumbnailSlot?,
+    abSlotB: AbThumbnailSlot?,
+    abTestState: ThumbnailAbTestUiState,
+    onPickAbThumbnail: (isSlotA: Boolean, Uri?) -> Unit,
+    onClearAbTest: () -> Unit,
+    onRunThumbnailAbTest: (titleA: String, titleB: String, nicheHint: String) -> Unit,
+    studioScreenshots: List<Bitmap>,
+    studioAuditState: StudioAuditUiState,
+    onPickStudioScreenshots: (List<Uri>) -> Unit,
+    onClearStudioScreenshots: () -> Unit,
+    onAnalyzeStudioScreenshots: (contextHint: String) -> Unit,
+    channelDiagnosticInput: String,
+    channelDiagnosticState: ChannelDiagnosticUiState,
+    onChannelDiagnosticInputChange: (String) -> Unit,
+    onRunChannelDiagnostic: (String) -> Unit,
+    shortsClipUrlInput: String,
+    shortsClipState: ShortsClipUiState,
+    onShortsClipUrlChange: (String) -> Unit,
+    onGenerateShortsClips: (rawUrl: String, optionalTranscript: String, desiredCount: Int) -> Unit,
     contentPadding: PaddingValues,
 ) {
     val clipboard = LocalClipboardManager.current
     val focusManager = LocalFocusManager.current
+    val scrollState = rememberScrollState()
+    val coroutineScope = rememberCoroutineScope()
     var playingVideo by remember { mutableStateOf<ViralVideo?>(null) }
+
+    var brandKitY by remember { mutableIntStateOf(0) }
+    var videoAuditY by remember { mutableIntStateOf(0) }
+    var abTestY by remember { mutableIntStateOf(0) }
+    var studioAuditY by remember { mutableIntStateOf(0) }
+
+    val shortcuts = remember {
+        defaultNewFeatureShortcuts(
+            onGoBrandKit = {
+                coroutineScope.launch { scrollState.animateScrollTo(brandKitY.coerceAtLeast(0)) }
+            },
+            onGoVideoTranscript = {
+                coroutineScope.launch { scrollState.animateScrollTo(videoAuditY.coerceAtLeast(0)) }
+            },
+            onGoAbTest = {
+                coroutineScope.launch { scrollState.animateScrollTo(abTestY.coerceAtLeast(0)) }
+            },
+            onGoStudioAudit = {
+                coroutineScope.launch { scrollState.animateScrollTo(studioAuditY.coerceAtLeast(0)) }
+            },
+        )
+    }
 
     Column(
         modifier = Modifier
             .fillMaxSize()
             .background(MaterialTheme.colorScheme.background)
-            .verticalScroll(rememberScrollState())
+            .verticalScroll(scrollState)
             .padding(
                 start = 16.dp,
                 end = 16.dp,
@@ -115,6 +198,34 @@ fun AnalyzeScreen(
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
+
+        // Visual quick index identifying all 6 newly added features
+        WhatsNewGuideCard(shortcuts = shortcuts)
+
+        // Fixed Channel Brand Kit (collapsible, saved once locally)
+        ChannelBrandKitCard(
+            brandKit = channelBrandKit,
+            onSave = onSaveChannelBrandKit,
+            modifier = Modifier.onGloballyPositioned { brandKitY = it.positionInParent().y.toInt() },
+        )
+
+        // Full Real Channel Diagnostic Analyzer (accepts channel link/@handle OR any posted video URL)
+        ChannelDiagnosticCard(
+            inputValue = channelDiagnosticInput,
+            prefillHint = urlInput.trim().ifBlank { channelBrandKit.channelName },
+            uiState = channelDiagnosticState,
+            onInputChange = onChannelDiagnosticInputChange,
+            onRunDiagnostic = onRunChannelDiagnostic,
+        )
+
+        // Shorts Clip Extractor (2 to 5 timestamped Short cuts from any YouTube video URL)
+        ShortsClipExtractorCard(
+            urlInput = shortsClipUrlInput,
+            prefillUrlHint = urlInput.trim().ifBlank { channelDiagnosticInput.trim() },
+            uiState = shortsClipState,
+            onUrlChange = onShortsClipUrlChange,
+            onGenerateClips = onGenerateShortsClips,
+        )
 
         // URL Input Card
         Surface(
@@ -437,6 +548,52 @@ fun AnalyzeScreen(
                 }
             }
         }
+
+        // Upload a real video file from device for honest AI audit
+        UploadedVideoAuditCard(
+            metadata = uploadedVideoMetadata,
+            uiState = uploadedVideoAuditState,
+            defaultNiche = targetNicheInput,
+            vlcFrameCount = vlcFrameCount,
+            onSaveVlcFrames = onSaveVlcFrames,
+            onPickVideoUri = onPickUploadedVideoUri,
+            onClearVideo = onClearUploadedVideo,
+            onAnalyzeVideo = onAnalyzeUploadedVideo,
+            modifier = Modifier.onGloballyPositioned { videoAuditY = it.positionInParent().y.toInt() },
+        )
+
+        // Upload a real thumbnail/cover image from device for CTR & visual AI audit
+        ThumbnailAuditCard(
+            metadata = uploadedThumbnailMetadata,
+            uiState = thumbnailAuditState,
+            defaultNiche = targetNicheInput,
+            onPickImageUri = onPickThumbnailAuditUri,
+            onClearImage = onClearThumbnailAudit,
+            onAnalyzeThumbnail = onAnalyzeThumbnailAudit,
+        )
+
+        // Side-by-side A/B Test for 2 Covers + 2 Titles (Dark/Light YouTube Feed Preview)
+        ThumbnailAbTestCard(
+            slotA = abSlotA,
+            slotB = abSlotB,
+            uiState = abTestState,
+            defaultNiche = targetNicheInput.ifBlank { channelBrandKit.niche },
+            onPickThumbnail = onPickAbThumbnail,
+            onClear = onClearAbTest,
+            onCompare = onRunThumbnailAbTest,
+            modifier = Modifier.onGloballyPositioned { abTestY = it.positionInParent().y.toInt() },
+        )
+
+        // Post-Publish YouTube Studio Screenshot Analyzer
+        StudioAuditCard(
+            screenshots = studioScreenshots,
+            uiState = studioAuditState,
+            defaultContextHint = targetNicheInput.ifBlank { channelBrandKit.niche },
+            onPickScreenshots = onPickStudioScreenshots,
+            onClearScreenshots = onClearStudioScreenshots,
+            onAnalyzeScreenshots = onAnalyzeStudioScreenshots,
+            modifier = Modifier.onGloballyPositioned { studioAuditY = it.positionInParent().y.toInt() },
+        )
     }
 
     playingVideo?.let { videoToWatch ->

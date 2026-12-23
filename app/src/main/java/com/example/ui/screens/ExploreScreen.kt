@@ -25,8 +25,10 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import android.widget.Toast
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.BookmarkAdd
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.Key
@@ -35,6 +37,7 @@ import androidx.compose.material.icons.rounded.Public
 import androidx.compose.material.icons.rounded.Radar
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.TrendingUp
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -52,6 +55,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -66,6 +70,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -73,17 +78,27 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.R
+import com.example.data.ai.AiProviderConfig
+import com.example.data.ai.AiProviderId
 import com.example.data.model.ChannelFilterMode
+import com.example.data.model.ChannelMatchProfile
 import com.example.data.model.DurationFilterMode
 import com.example.data.model.ExploreSortMode
 import com.example.data.model.MinViewsFilterMode
 import com.example.data.model.NicheCategory
 import com.example.data.model.ViralRegion
 import com.example.data.model.ViralVideo
+import com.example.ui.AiModelsUiState
+import com.example.ui.AiProviderActionState
+import com.example.ui.ApiKeyUiState
+import com.example.ui.ChannelMatchUiState
 import com.example.ui.NicheRadarUiState
 import com.example.ui.RecreationRankUiState
 import com.example.ui.TrendingUiState
+import com.example.ui.components.AiProviderManagerSheet
+import com.example.ui.components.ApiKeyManagerSheet
 import com.example.ui.components.InAppVideoPlayerDialog
+import com.example.ui.components.MyChannelMatchCard
 import com.example.ui.components.RecreationWinnerCard
 import com.example.ui.components.SignalBadge
 import com.example.ui.components.ViralVideoCard
@@ -109,6 +124,31 @@ fun ExploreScreen(
     loadMoreNotice: String?,
     nicheRadarState: NicheRadarUiState,
     recreationRankState: RecreationRankUiState,
+    myChannelInput: String,
+    matchedChannelProfile: ChannelMatchProfile?,
+    channelMatchState: ChannelMatchUiState,
+    onMyChannelInputChange: (String) -> Unit,
+    onLinkMyChannel: () -> Unit,
+    onClearMatchedChannel: () -> Unit,
+    apiKeyInput: String,
+    isUsingCustomKey: Boolean,
+    isDefaultKeyConfigured: Boolean,
+    apiKeyUiState: ApiKeyUiState,
+    onApiKeyInputChange: (String) -> Unit,
+    onTestAndSaveApiKey: () -> Unit,
+    onRestoreDefaultApiKey: () -> Unit,
+    onResetApiKeyFeedback: () -> Unit,
+    activeAiConfig: AiProviderConfig,
+    configuredAiProviders: Set<AiProviderId>,
+    aiActionState: AiProviderActionState,
+    aiModelsState: AiModelsUiState,
+    loadAiProviderConfig: (AiProviderId) -> AiProviderConfig,
+    onSaveAndActivateAiProvider: (AiProviderConfig) -> Unit,
+    onTestAiProvider: (AiProviderConfig) -> Unit,
+    onFetchAiModels: (AiProviderConfig) -> Unit,
+    onResetAiProviderFeedback: () -> Unit,
+    onResetAiModelsState: () -> Unit,
+    onSaveCurrentSearch: (String, String) -> Unit,
     onSelectRegion: (String) -> Unit,
     onSelectCategory: (String) -> Unit,
     onSelectChannelFilter: (ChannelFilterMode) -> Unit,
@@ -125,36 +165,22 @@ fun ExploreScreen(
     onDismissRadar: () -> Unit,
     contentPadding: PaddingValues,
 ) {
+    val context = LocalContext.current
     val listState = rememberLazyListState()
     var showRegionMenu by remember { mutableStateOf(false) }
     var showRadarSheet by remember { mutableStateOf(false) }
+    var showApiKeySheet by remember { mutableStateOf(false) }
+    var showAiSheet by remember { mutableStateOf(false) }
+    var showSaveSearchDialog by remember { mutableStateOf(false) }
+    var saveSearchLabel by remember { mutableStateOf("") }
+    var saveSearchNote by remember { mutableStateOf("") }
     var playingVideo by remember { mutableStateOf<ViralVideo?>(null) }
     var customRadarNiche by remember { mutableStateOf("") }
 
-    // Infinite scroll: automatically pull the next viral batch when the user scrolls near the bottom
-    LaunchedEffect(listState, trendingState, canLoadMore, isLoadingMore) {
-        snapshotFlow {
-            val info = listState.layoutInfo
-            val total = info.totalItemsCount
-            val lastVisible = info.visibleItemsInfo.lastOrNull()?.index ?: 0
-            Triple(lastVisible, total, listState.firstVisibleItemIndex)
-        }.collect { (lastVisible, total, firstVisible) ->
-            if (
-                trendingState is TrendingUiState.Success &&
-                trendingState.videos.isNotEmpty() &&
-                canLoadMore &&
-                !isLoadingMore &&
-                total > 0 &&
-                firstVisible > 0 &&
-                lastVisible >= total - 4
-            ) {
-                onLoadMore()
-            }
-        }
-    }
+    // Manual pagination only: user taps "Carregar mais" (hard cap of 50 videos) to preserve API quota.
 
     val quickNiches = remember {
-        listOf("Games", "Finanças", "Culinária", "Humor", "Tecnologia", "Fitness", "Curiosidades", "Música")
+        listOf("Games", "Finanças", "Culinária", "Humor", "Tecnologia", "Fitness", "Curiosidades", "Educação")
     }
 
     LazyColumn(
@@ -204,33 +230,70 @@ fun ExploreScreen(
                 ) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
+                        horizontalArrangement = Arrangement.End,
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
+                        // AI Provider + Region + API Key Controls
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(999.dp))
-                                .background(SignalCoral.copy(alpha = 0.18f))
-                                .border(1.dp, SignalCoral.copy(alpha = 0.45f), RoundedCornerShape(999.dp))
-                                .padding(horizontal = 10.dp, vertical = 5.dp),
+                            horizontalArrangement = Arrangement.spacedBy(4.dp),
                         ) {
-                            Icon(
-                                imageVector = Icons.Rounded.TrendingUp,
-                                contentDescription = null,
-                                tint = SignalCoral,
-                                modifier = Modifier.size(14.dp),
-                            )
-                            Text(
-                                text = stringResource(R.string.explore_eyebrow),
-                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                                color = WarmWhite,
-                            )
-                        }
-
-                        // Region Selector
-                        Box {
+                            Surface(
+                                onClick = { showAiSheet = true },
+                                shape = RoundedCornerShape(10.dp),
+                                color = Obsidian.copy(alpha = 0.78f),
+                                modifier = Modifier
+                                    .border(
+                                        1.dp,
+                                        if (activeAiConfig.providerId != AiProviderId.GEMINI) SignalMint.copy(alpha = 0.7f) else SignalCyan.copy(alpha = 0.55f),
+                                        RoundedCornerShape(10.dp),
+                                    )
+                                    .testTag("hero_ai_provider_button"),
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 9.dp, vertical = 8.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.AutoAwesome,
+                                        contentDescription = "Escolher provedor de IA",
+                                        tint = if (activeAiConfig.providerId != AiProviderId.GEMINI) SignalMint else SignalCyan,
+                                        modifier = Modifier.size(15.dp),
+                                    )
+                                    Text(
+                                        text = activeAiConfig.providerId.shortName,
+                                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                                        color = WarmWhite,
+                                        maxLines = 1,
+                                    )
+                                }
+                            }
+                            IconButton(
+                                onClick = { showApiKeySheet = true },
+                                modifier = Modifier.testTag("hero_api_key_button"),
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(36.dp)
+                                        .clip(RoundedCornerShape(10.dp))
+                                        .background(Obsidian.copy(alpha = 0.78f))
+                                        .border(
+                                            1.dp,
+                                            if (isUsingCustomKey) SignalMint.copy(alpha = 0.7f) else MaterialTheme.colorScheme.outline,
+                                            RoundedCornerShape(10.dp),
+                                        ),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Key,
+                                        contentDescription = "Trocar chave da API do YouTube",
+                                        tint = if (isUsingCustomKey) SignalMint else SignalAmber,
+                                        modifier = Modifier.size(18.dp),
+                                    )
+                                }
+                            }
+                            Box {
                             Surface(
                                 onClick = { showRegionMenu = true },
                                 shape = RoundedCornerShape(12.dp),
@@ -270,6 +333,7 @@ fun ExploreScreen(
                                         },
                                     )
                                 }
+                            }
                             }
                         }
                     }
@@ -312,6 +376,18 @@ fun ExploreScreen(
                     }
                 }
             }
+        }
+
+        // Personalized "My Channel" Matching Card
+        item(key = "my_channel_match_card") {
+            MyChannelMatchCard(
+                inputValue = myChannelInput,
+                activeProfile = matchedChannelProfile,
+                uiState = channelMatchState,
+                onInputChange = onMyChannelInputChange,
+                onSubmitChannel = onLinkMyChannel,
+                onClearProfile = onClearMatchedChannel,
+            )
         }
 
         // Niche Pattern Radar Card (Live AI formulas for ANY niche)
@@ -381,17 +457,25 @@ fun ExploreScreen(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Column {
+                Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = stringResource(R.string.explore_trending_title),
+                        text = if (matchedChannelProfile != null) {
+                            "Virais para ${matchedChannelProfile.channelTitle}"
+                        } else {
+                            stringResource(R.string.explore_trending_title)
+                        },
                         style = MaterialTheme.typography.headlineMedium,
                         color = MaterialTheme.colorScheme.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
                     )
                     val countSuffix = if (trendingState is TrendingUiState.Success) {
                         " • ${trendingState.videos.size} virais"
                     } else ""
+                    val nichePrefix = matchedChannelProfile?.detectedNiche
+                        ?: NicheCategory.labelForId(selectedCategoryId)
                     Text(
-                        text = "${NicheCategory.labelForId(selectedCategoryId)} • ${ViralRegion.labelForCode(selectedRegion)} • ${selectedDurationFilter.label} • ${selectedMinViewsFilter.label}$countSuffix",
+                        text = "$nichePrefix • ${ViralRegion.labelForCode(selectedRegion)} • ${selectedDurationFilter.label} • ${selectedMinViewsFilter.label}$countSuffix",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -419,6 +503,7 @@ fun ExploreScreen(
             ) {
                 items(NicheCategory.ALL, key = { it.id }) { category ->
                     val selected = category.id == selectedCategoryId
+                    val isTopNiche = category.isCustomViralNiche
                     FilterChip(
                         selected = selected,
                         onClick = { onSelectCategory(category.id) },
@@ -429,16 +514,24 @@ fun ExploreScreen(
                             )
                         },
                         colors = FilterChipDefaults.filterChipColors(
-                            selectedContainerColor = SignalCoral,
-                            selectedLabelColor = WarmWhite,
-                            containerColor = MaterialTheme.colorScheme.surfaceContainer,
-                            labelColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                            selectedContainerColor = if (isTopNiche) SignalAmber else SignalCoral,
+                            selectedLabelColor = if (isTopNiche) Obsidian else WarmWhite,
+                            containerColor = if (isTopNiche) {
+                                SignalAmber.copy(alpha = 0.08f)
+                            } else {
+                                MaterialTheme.colorScheme.surfaceContainer
+                            },
+                            labelColor = if (isTopNiche) WarmWhite else MaterialTheme.colorScheme.onSurfaceVariant,
                         ),
                         border = FilterChipDefaults.filterChipBorder(
                             enabled = true,
                             selected = selected,
-                            borderColor = MaterialTheme.colorScheme.outline,
-                            selectedBorderColor = SignalCoral,
+                            borderColor = if (isTopNiche) {
+                                SignalAmber.copy(alpha = 0.55f)
+                            } else {
+                                MaterialTheme.colorScheme.outline
+                            },
+                            selectedBorderColor = if (isTopNiche) SignalAmber else SignalCoral,
                         ),
                         modifier = Modifier.testTag("category_chip_${category.id}"),
                     )
@@ -588,8 +681,57 @@ fun ExploreScreen(
             }
         }
 
-        // Winner / Recreation Ranker Card (visible whenever videos are loaded)
+        // Save entire search snapshot button (reopen later in "Salvos" without spending YouTube quota)
         if (trendingState is TrendingUiState.Success && trendingState.videos.isNotEmpty()) {
+            item(key = "save_search_bar") {
+                val defaultLabel = buildList {
+                    add(ViralRegion.labelForCode(selectedRegion))
+                    if (selectedCategoryId != "0") add(NicheCategory.labelForId(selectedCategoryId))
+                    if (selectedChannelFilter != ChannelFilterMode.ALL) add(selectedChannelFilter.label)
+                    if (selectedDurationFilter != DurationFilterMode.ALL) add(selectedDurationFilter.label)
+                    if (selectedMinViewsFilter != MinViewsFilterMode.ALL) add(selectedMinViewsFilter.label)
+                }.joinToString(" • ")
+
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = "${trendingState.videos.size} vídeos encontrados",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    OutlinedButton(
+                        onClick = {
+                            saveSearchLabel = defaultLabel
+                            saveSearchNote = ""
+                            showSaveSearchDialog = true
+                        },
+                        modifier = Modifier
+                            .height(48.dp)
+                            .testTag("save_current_search_button"),
+                        shape = RoundedCornerShape(12.dp),
+                        contentPadding = PaddingValues(horizontal = 12.dp),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.BookmarkAdd,
+                            contentDescription = null,
+                            tint = SignalAmber,
+                            modifier = Modifier.size(18.dp),
+                        )
+                        Spacer(Modifier.width(6.dp))
+                        Text(
+                            text = "Salvar pesquisa",
+                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                            color = WarmWhite,
+                        )
+                    }
+                }
+            }
+
             item(key = "recreation_winner") {
                 val currentPoolLabel = "${NicheCategory.labelForId(selectedCategoryId)} • " +
                     "${ViralRegion.labelForCode(selectedRegion)} • " +
@@ -670,6 +812,30 @@ fun ExploreScreen(
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
                             Spacer(modifier = Modifier.height(16.dp))
+                            Button(
+                                onClick = { showApiKeySheet = true },
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(48.dp)
+                                    .testTag("missing_key_open_guide"),
+                                shape = RoundedCornerShape(14.dp),
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = SignalAmber,
+                                    contentColor = Obsidian,
+                                ),
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Key,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(18.dp),
+                                )
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Text(
+                                    text = "Trocar chave API + Passo a passo",
+                                    style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                                )
+                            }
+                            Spacer(modifier = Modifier.height(8.dp))
                             OutlinedButton(
                                 onClick = onOpenAnalyzeTab,
                                 modifier = Modifier
@@ -714,12 +880,37 @@ fun ExploreScreen(
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
                             Spacer(modifier = Modifier.height(14.dp))
-                            Button(
-                                onClick = onRefresh,
-                                modifier = Modifier.height(48.dp).testTag("retry_trending_button"),
-                                shape = RoundedCornerShape(12.dp),
+                            Row(
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                modifier = Modifier.fillMaxWidth(),
                             ) {
-                                Text(stringResource(R.string.explore_retry))
+                                Button(
+                                    onClick = onRefresh,
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .height(48.dp)
+                                        .testTag("retry_trending_button"),
+                                    shape = RoundedCornerShape(12.dp),
+                                ) {
+                                    Text(stringResource(R.string.explore_retry))
+                                }
+                                OutlinedButton(
+                                    onClick = { showApiKeySheet = true },
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .height(48.dp)
+                                        .testTag("error_change_api_key_button"),
+                                    shape = RoundedCornerShape(12.dp),
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Key,
+                                        contentDescription = null,
+                                        modifier = Modifier.size(16.dp),
+                                        tint = SignalAmber,
+                                    )
+                                    Spacer(Modifier.width(6.dp))
+                                    Text("Trocar chave")
+                                }
                             }
                         }
                     }
@@ -742,18 +933,28 @@ fun ExploreScreen(
                                 verticalArrangement = Arrangement.spacedBy(10.dp),
                             ) {
                                 Text(
-                                    text = "Nenhum vídeo encontrado com esses filtros agora.",
+                                    text = if (isLoadingMore) {
+                                        "Buscando virais que batem com este filtro…"
+                                    } else {
+                                        "Nenhum vídeo encontrado com esses filtros agora."
+                                    },
                                     style = MaterialTheme.typography.titleMedium,
                                     color = MaterialTheme.colorScheme.onSurface,
                                 )
                                 Text(
                                     text = if (isLoadingMore) {
-                                        "Buscando mais vídeos virais em ${ViralRegion.labelForCode(selectedRegion)}…"
+                                        "Varrendo outliers reais dos últimos 90 dias no YouTube (${ViralRegion.labelForCode(selectedRegion)})…"
+                                    } else if (!loadMoreNotice.isNullOrBlank()) {
+                                        loadMoreNotice
                                     } else {
-                                        "Você pode buscar mais lotes antigos, selecionar \"Todos os países\" ou ampliar a duração."
+                                        "Toque em \"Buscar mais virais (API)\" para procurar novos outliers ou relaxe um dos filtros abaixo."
                                     },
                                     style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    color = if (!isLoadingMore && !loadMoreNotice.isNullOrBlank()) {
+                                        SignalAmber
+                                    } else {
+                                        MaterialTheme.colorScheme.onSurfaceVariant
+                                    },
                                 )
                                 if (isLoadingMore) {
                                     Row(
@@ -766,7 +967,7 @@ fun ExploreScreen(
                                             modifier = Modifier.size(20.dp),
                                         )
                                         Text(
-                                            text = "Varrendo catálogo viral do YouTube…",
+                                            text = "Consultando YouTube Data API (cache de 6h)…",
                                             style = MaterialTheme.typography.labelMedium,
                                             color = SignalAmber,
                                         )
@@ -789,7 +990,7 @@ fun ExploreScreen(
                                                 ),
                                                 shape = RoundedCornerShape(12.dp),
                                             ) {
-                                                Text("Buscar mais")
+                                                Text("Buscar mais virais (API)")
                                             }
                                         }
                                         if (selectedRegion != ViralRegion.GLOBAL_CODE) {
@@ -810,12 +1011,52 @@ fun ExploreScreen(
                                                 Text("Todos canais")
                                             }
                                         }
+                                        if (selectedMinViewsFilter != MinViewsFilterMode.ALL) {
+                                            OutlinedButton(
+                                                onClick = { onSelectMinViewsFilter(MinViewsFilterMode.ALL) },
+                                                modifier = Modifier.height(48.dp),
+                                                shape = RoundedCornerShape(12.dp),
+                                            ) {
+                                                Text("Qualquer views")
+                                            }
+                                        }
+                                        if (selectedDurationFilter != DurationFilterMode.ALL) {
+                                            OutlinedButton(
+                                                onClick = { onSelectDurationFilter(DurationFilterMode.ALL) },
+                                                modifier = Modifier.height(48.dp),
+                                                shape = RoundedCornerShape(12.dp),
+                                            ) {
+                                                Text("Qualquer duração")
+                                            }
+                                        }
                                     }
                                 }
                             }
                         }
                     }
                 } else {
+                    if (isLoadingMore) {
+                        item(key = "filter_searching_banner") {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 16.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            ) {
+                                CircularProgressIndicator(
+                                    color = SignalCoral,
+                                    strokeWidth = 2.dp,
+                                    modifier = Modifier.size(16.dp),
+                                )
+                                Text(
+                                    text = "Buscando mais outliers para completar este filtro…",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = SignalAmber,
+                                )
+                            }
+                        }
+                    }
                     itemsIndexed(
                         items = trendingState.videos,
                         key = { _, v -> v.videoId },
@@ -871,7 +1112,7 @@ fun ExploreScreen(
                                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     )
                                 }
-                            } else if (canLoadMore) {
+                            } else if (canLoadMore && trendingState.videos.size < 50) {
                                 OutlinedButton(
                                     onClick = onLoadMore,
                                     modifier = Modifier
@@ -887,10 +1128,16 @@ fun ExploreScreen(
                                     )
                                     Spacer(modifier = Modifier.width(6.dp))
                                     Text(
-                                        text = "Carregar mais virais (${trendingState.videos.size} carregados)",
+                                        text = "Carregar mais (${trendingState.videos.size}/50)",
                                         style = MaterialTheme.typography.labelLarge,
                                     )
                                 }
+                            } else if (trendingState.videos.size >= 50) {
+                                Text(
+                                    text = "Limite de 50 vídeos atingido (economia de cota).",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
                             } else {
                                 Text(
                                     text = "Fim dos lotes disponíveis para este filtro.",
@@ -1107,5 +1354,104 @@ fun ExploreScreen(
                 }
             }
         }
+    }
+
+    if (showApiKeySheet) {
+        ApiKeyManagerSheet(
+            apiKeyInput = apiKeyInput,
+            isUsingCustomKey = isUsingCustomKey,
+            isDefaultKeyConfigured = isDefaultKeyConfigured,
+            uiState = apiKeyUiState,
+            onInputChange = onApiKeyInputChange,
+            onTestAndSave = onTestAndSaveApiKey,
+            onRestoreDefault = onRestoreDefaultApiKey,
+            onDismiss = {
+                showApiKeySheet = false
+                onResetApiKeyFeedback()
+            },
+        )
+    }
+
+    if (showAiSheet) {
+        AiProviderManagerSheet(
+            activeConfig = activeAiConfig,
+            configuredProviders = configuredAiProviders,
+            actionState = aiActionState,
+            modelsState = aiModelsState,
+            loadProviderConfig = loadAiProviderConfig,
+            onSaveAndActivate = onSaveAndActivateAiProvider,
+            onTestProvider = onTestAiProvider,
+            onFetchModels = onFetchAiModels,
+            onResetFeedback = onResetAiProviderFeedback,
+            onResetModelsState = onResetAiModelsState,
+            onDismiss = { showAiSheet = false },
+        )
+    }
+
+    if (showSaveSearchDialog) {
+        AlertDialog(
+            onDismissRequest = { showSaveSearchDialog = false },
+            containerColor = Obsidian,
+            title = {
+                Text(
+                    text = "Salvar pesquisa completa",
+                    style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
+                    color = WarmWhite,
+                )
+            },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text(
+                        text = "Todos os vídeos e filtros atuais ficam guardados na aba Salvos → Pesquisas para você reabrir sem gastar cota da API.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    OutlinedTextField(
+                        value = saveSearchLabel,
+                        onValueChange = { saveSearchLabel = it },
+                        label = { Text("Nome da pesquisa") },
+                        singleLine = true,
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("save_search_name_input"),
+                    )
+                    OutlinedTextField(
+                        value = saveSearchNote,
+                        onValueChange = { saveSearchNote = it },
+                        label = { Text("Anotação (opcional)") },
+                        placeholder = { Text("Ex.: Ideias para canal de humor") },
+                        maxLines = 2,
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        onSaveCurrentSearch(saveSearchLabel, saveSearchNote)
+                        showSaveSearchDialog = false
+                        Toast.makeText(
+                            context,
+                            "Pesquisa salva em Salvos → Pesquisas!",
+                            Toast.LENGTH_SHORT,
+                        ).show()
+                    },
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = SignalAmber,
+                        contentColor = Obsidian,
+                    ),
+                    modifier = Modifier.testTag("confirm_save_search_button"),
+                ) {
+                    Text("Salvar", fontWeight = FontWeight.Bold)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showSaveSearchDialog = false }) {
+                    Text("Cancelar", color = WarmWhite)
+                }
+            },
+        )
     }
 }

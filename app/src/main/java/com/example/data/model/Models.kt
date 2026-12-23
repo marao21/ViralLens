@@ -288,15 +288,35 @@ data class ChannelSpyReport(
 }
 
 @Immutable
+data class CountryPresenceReport(
+    val countryCode: String = "",
+    val countryName: String = "",
+    val languageCode: String = "",
+    val searchQuery: String = "",
+    val similarVideosFound: Int = 0,
+    val topViews: Long = 0L,
+    val statusLabel: String = "",
+    val topMatches: List<BrCompetitorVideo> = emptyList(),
+) {
+    val isAvailableToMake: Boolean
+        get() = statusLabel.startsWith("Livre") || statusLabel.startsWith("Pouca")
+}
+
+@Immutable
 data class DeepIntelligencePack(
     val channelOutlier: ChannelOutlierReport = ChannelOutlierReport(),
     val commentMining: CommentMiningReport = CommentMiningReport(),
     val brazilSaturation: BrazilSaturationReport = BrazilSaturationReport(),
     val channelSpy: ChannelSpyReport = ChannelSpyReport(),
+    val globalPresence: List<CountryPresenceReport> = emptyList(),
     val generatedAtMillis: Long = System.currentTimeMillis(),
 ) {
     val isPopulated: Boolean
-        get() = channelOutlier.hasData || commentMining.isPopulated || brazilSaturation.isPopulated || channelSpy.isPopulated
+        get() = channelOutlier.hasData ||
+            commentMining.isPopulated ||
+            brazilSaturation.isPopulated ||
+            channelSpy.isPopulated ||
+            globalPresence.isNotEmpty()
 }
 
 @Immutable
@@ -312,6 +332,116 @@ data class TitleCtrEvaluation(
     val evaluatedAtMillis: Long = System.currentTimeMillis(),
 ) {
     val isPopulated: Boolean get() = testedTitle.isNotBlank() && ctrScore > 0
+}
+
+@Immutable
+data class AuditFixItem(
+    val priority: String = "MÉDIA",
+    val area: String = "",
+    val problem: String = "",
+    val howToFix: String = "",
+    val estimatedGain: String = "",
+)
+
+@Immutable
+data class PrePublishAuditReport(
+    val auditedTitle: String = "",
+    val auditedChanges: String = "",
+    val auditedHook: String = "",
+    val auditedCover: String = "",
+    val plannedDuration: String = "",
+    val viralChancePercent: Int = 0,
+    val verdictLabel: String = "",
+    val honestSummary: String = "",
+    val differentiationScore: Int = 0,
+    val clickPowerScore: Int = 0,
+    val retentionHookScore: Int = 0,
+    val marketTimingScore: Int = 0,
+    val whatIsWorking: List<String> = emptyList(),
+    val criticalFixes: List<AuditFixItem> = emptyList(),
+    val improvedTitleSuggestion: String = "",
+    val improvedHookSuggestion: String = "",
+    val publishReadyChecklist: List<String> = emptyList(),
+    val generatedAtMillis: Long = System.currentTimeMillis(),
+) {
+    val isPopulated: Boolean
+        get() = verdictLabel.isNotBlank() && viralChancePercent > 0
+
+    fun toCorrectionPromptMarkdown(
+        video: ViralVideo,
+        analysis: ViralAnalysis,
+    ): String = buildString {
+        appendLine("# CORRECAO_PLANO.md — Correção do Meu Novo Vídeo com IA")
+        appendLine()
+        appendLine("> Cole ou anexe este arquivo no **Claude, ChatGPT ou Gemini** (de preferência junto com o `VIDEO.md`) para aplicar todas as correções antes de gravar/publicar.")
+        appendLine()
+        appendLine("## 1. Instrução Mestre para a IA")
+        appendLine("Você é um estrategista e roteirista sênior de YouTube para canais novos/pequenos.")
+        appendLine("Use o diagnóstico honesto abaixo para **corrigir cada ponto fraco do meu plano**, diferenciando o vídeo o suficiente da referência viral para maximizar cliques (CTR) e retenção.")
+        appendLine("Entregue mudanças concretas, falas prontas para gravar, estrutura de edição e novos prompts visuais onde necessário.")
+        appendLine()
+        appendLine("## 2. Vídeo Viral de Referência (Dados Reais)")
+        appendLine("- **Título original:** ${video.title}")
+        appendLine("- **Canal:** ${video.channelTitle} (${video.channelTier.label}) | **País:** ${video.effectiveCountryName}")
+        appendLine("- **Métricas reais:** ${Formatters.compactNumber(video.viewCount)} views | Outlier: ${String.format(java.util.Locale.US, "%.1f", video.outlierRatio)}x | Duração: ${Formatters.formatDuration(video.durationIso).ifBlank { "—" }}")
+        appendLine("- **Nicho:** ${analysis.detectedNiche.ifBlank { video.nicheLabel }} | **Score original:** ${analysis.overallViralScore}/100")
+        val deep = analysis.deepIntelligence
+        if (deep.brazilSaturation.isPopulated) {
+            appendLine("- **Oceano Azul Brasil:** ${deep.brazilSaturation.blueOceanScore}/100 (${deep.brazilSaturation.verdictLabel})")
+        }
+        if (deep.globalPresence.isNotEmpty()) {
+            appendLine("- **Presença nos 5 países:** ${deep.globalPresence.joinToString(" | ") { "${it.countryCode}=${it.statusLabel}" }}")
+        }
+        appendLine()
+        appendLine("## 3. Meu Plano Atual (O que Eu Mudei)")
+        appendLine("- **Título atual:** ${auditedTitle.ifBlank { "(não definido)" }}")
+        appendLine("- **Mudanças / novo ângulo:** ${auditedChanges.ifBlank { "(não informado)" }}")
+        appendLine("- **Gancho atual (0–15s):** ${auditedHook.ifBlank { "(não definido)" }}")
+        appendLine("- **Ideia de capa:** ${auditedCover.ifBlank { "(não informada)" }}")
+        appendLine("- **Duração planejada:** ${plannedDuration.ifBlank { "—" }}")
+        appendLine()
+        appendLine("## 4. Diagnóstico Honesto")
+        appendLine("- **Chance plausível de viralizar:** **${viralChancePercent}%** ($verdictLabel)")
+        if (honestSummary.isNotBlank()) appendLine("- **Resumo:** $honestSummary")
+        appendLine("- **Pilares (0–100):** Diferenciação: `$differentiationScore` | Clique: `$clickPowerScore` | Gancho 15s: `$retentionHookScore` | Mercado: `$marketTimingScore`")
+        appendLine()
+        if (whatIsWorking.isNotEmpty()) {
+            appendLine("## 5. O que MANTER")
+            whatIsWorking.forEach { appendLine("- $it") }
+            appendLine()
+        }
+        appendLine("## 6. Tudo o que Vamos Mudar e Como Será Feito")
+        if (criticalFixes.isEmpty()) {
+            appendLine("- Nenhuma correção crítica listada; refine título, capa e os primeiros 15 segundos.")
+        } else {
+            criticalFixes.forEachIndexed { idx, fix ->
+                appendLine("${idx + 1}. **${fix.area} (Prioridade ${fix.priority}${if (fix.estimatedGain.isNotBlank()) " • ${fix.estimatedGain}" else ""})**")
+                if (fix.problem.isNotBlank()) appendLine("   - **O que mudar:** ${fix.problem}")
+                if (fix.howToFix.isNotBlank()) appendLine("   - **Como será feito:** ${fix.howToFix}")
+            }
+        }
+        appendLine()
+        appendLine("## 7. Sugestões Prontas")
+        if (improvedTitleSuggestion.isNotBlank()) {
+            appendLine("- **Título melhorado:** $improvedTitleSuggestion")
+        }
+        if (improvedHookSuggestion.isNotBlank()) {
+            appendLine("- **Gancho 0–15s melhorado:**")
+            appendLine("  > $improvedHookSuggestion")
+        }
+        appendLine()
+        if (publishReadyChecklist.isNotEmpty()) {
+            appendLine("## 8. Checklist Final Antes de Publicar")
+            publishReadyChecklist.forEach { appendLine("- [ ] $it") }
+            appendLine()
+        }
+        appendLine("## 9. Pedido Final à IA")
+        appendLine("Aplique todas as correções da Seção 6 e me devolva:")
+        appendLine("1. **5 títulos finais** mais clicáveis e diferenciados do original.")
+        appendLine("2. **Prompt completo da capa (thumbnail)** em inglês + texto curto (máx. 4 palavras) em PT-BR.")
+        appendLine("3. **Abertura exata dos primeiros 30 segundos** (fala + cortes + texto na tela + SFX).")
+        appendLine("4. **Plano de execução do roteiro** ajustado para $plannedDuration com retenção máxima.")
+    }
 }
 
 @Immutable
@@ -341,6 +471,8 @@ data class ViralAnalysis(
     val deepIntelligence: DeepIntelligencePack = DeepIntelligencePack(),
     val lastCtrEvaluation: TitleCtrEvaluation = TitleCtrEvaluation(),
     val productionProject: ProductionProjectPack = ProductionProjectPack(),
+    val prePublishAudit: PrePublishAuditReport = PrePublishAuditReport(),
+    val publishKit: PublishKitPack = PublishKitPack(),
     val analyzedAtMillis: Long = System.currentTimeMillis(),
 )
 
@@ -391,13 +523,25 @@ enum class SavedSortMode(val label: String) {
 data class NicheCategory(
     val id: String,
     val label: String,
+    val isCustomViralNiche: Boolean = false,
 ) {
     companion object {
+        const val MUSIC_CATEGORY_ID = "10"
+        const val NICHE_STORIES = "niche_stories"
+        const val NICHE_PSYCHOLOGY = "niche_psychology"
+        const val NICHE_HABITS = "niche_habits"
+        const val NICHE_FINANCE = "niche_finance"
+        const val NICHE_TECH_AI = "niche_tech_ai"
+
         val ALL = listOf(
             NicheCategory("0", "Todos"),
+            NicheCategory(NICHE_STORIES, "Histórias & Mistérios", isCustomViralNiche = true),
+            NicheCategory(NICHE_PSYCHOLOGY, "Psicologia", isCustomViralNiche = true),
+            NicheCategory(NICHE_HABITS, "Hábitos & Foco", isCustomViralNiche = true),
+            NicheCategory(NICHE_FINANCE, "Finanças", isCustomViralNiche = true),
+            NicheCategory(NICHE_TECH_AI, "Tech & IA", isCustomViralNiche = true),
             NicheCategory("24", "Entretenimento"),
             NicheCategory("20", "Games"),
-            NicheCategory("10", "Música"),
             NicheCategory("28", "Ciência & Tech"),
             NicheCategory("23", "Comédia"),
             NicheCategory("17", "Esportes"),
@@ -407,6 +551,11 @@ data class NicheCategory(
             NicheCategory("22", "Pessoas & Blogs"),
             NicheCategory("1", "Filmes"),
         )
+
+        fun isCustomNiche(id: String): Boolean = id.startsWith("niche_")
+
+        fun apiCategoryIdOrNull(id: String): String? =
+            id.takeIf { it.isNotBlank() && it != "0" && !isCustomNiche(it) }
 
         fun labelForId(id: String): String =
             ALL.firstOrNull { it.id == id }?.label ?: "Geral"

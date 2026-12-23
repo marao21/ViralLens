@@ -90,9 +90,12 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
 import com.example.R
+import com.example.data.model.ChannelBrandKit
 import com.example.data.model.ChatMessage
 import com.example.data.model.EmotionalTrigger
 import com.example.data.model.Formatters
+import com.example.data.model.UploadedThumbnailMetadata
+import com.example.data.model.UploadedVideoMetadata
 import com.example.data.model.ViralAnalysis
 import com.example.data.model.ViralVideo
 import com.example.ui.AnalysisUiState
@@ -101,7 +104,11 @@ import com.example.ui.BrazilAdaptUiState
 import com.example.ui.CoverStudioUiState
 import com.example.ui.CtrEvalUiState
 import com.example.ui.DeepIntelUiState
+import com.example.ui.PrePublishAuditUiState
 import com.example.ui.ProductionProjectUiState
+import com.example.ui.PublishKitUiState
+import com.example.ui.ThumbnailAuditUiState
+import com.example.ui.UploadedVideoAuditUiState
 import com.example.ui.components.AnglePivotSection
 import com.example.ui.components.BrazilBlueprintSection
 import com.example.ui.components.CoverStudioSection
@@ -110,8 +117,12 @@ import com.example.ui.components.DeepIntelligenceSection
 import com.example.ui.components.EmbeddedYouTubePlayer
 import com.example.ui.components.InAppVideoPlayerDialog
 import com.example.ui.components.MetricChipBox
+import com.example.ui.components.PrePublishAuditSection
 import com.example.ui.components.ProductionProjectSection
+import com.example.ui.components.PublishKitSection
 import com.example.ui.components.SignalBadge
+import com.example.ui.components.ThumbnailAuditCard
+import com.example.ui.components.UploadedVideoAuditCard
 import com.example.ui.components.ViralRadarChart
 import com.example.ui.components.ViralScoreGauge
 import com.example.ui.components.scoreAccentColor
@@ -141,6 +152,15 @@ fun DetailScreen(
     generatedCoverBitmap: Bitmap?,
     coverStudioState: CoverStudioUiState,
     productionProjectState: ProductionProjectUiState,
+    prePublishAuditState: PrePublishAuditUiState,
+    uploadedVideoMetadata: UploadedVideoMetadata?,
+    uploadedVideoAuditState: UploadedVideoAuditUiState,
+    vlcFrameCount: Int,
+    onSaveVlcFrames: (frames: List<Pair<Long, Bitmap>>, detectedDurationMs: Long, preview: Bitmap?) -> Unit,
+    uploadedThumbnailMetadata: UploadedThumbnailMetadata?,
+    thumbnailAuditState: ThumbnailAuditUiState,
+    channelBrandKit: ChannelBrandKit,
+    publishKitState: PublishKitUiState,
     onBack: () -> Unit,
     onReanalyze: (ViralVideo) -> Unit,
     onSendQuestion: (String) -> Unit,
@@ -157,6 +177,14 @@ fun DetailScreen(
     onCoverHeadlineChange: (String) -> Unit,
     onGenerateCover: () -> Unit,
     onGenerateProductionProject: () -> Unit,
+    onGeneratePublishKit: (sourceChannelsRaw: String) -> Unit,
+    onRunPrePublishAudit: (String, String, String, String, String) -> Unit,
+    onPickUploadedVideoUri: (Uri?) -> Unit,
+    onClearUploadedVideo: () -> Unit,
+    onAnalyzeUploadedVideo: (plannedTitle: String, targetNiche: String, spokenTranscript: String, usedChannelsRaw: String) -> Unit,
+    onPickThumbnailAuditUri: (Uri?) -> Unit,
+    onClearThumbnailAudit: () -> Unit,
+    onAnalyzeThumbnailAudit: (videoTitle: String, targetNiche: String) -> Unit,
 ) {
     val context = LocalContext.current
     val listState = rememberLazyListState()
@@ -999,6 +1027,8 @@ fun DetailScreen(
                     // Custom 16:9 Cover Studio with user's own character
                     item(key = "cover_studio") {
                         CoverStudioSection(
+                            video = analysisState.video,
+                            analysis = analysis,
                             characterRefBitmap = characterRefBitmap,
                             characterDescription = characterDescription,
                             headlineInput = coverHeadlineInput,
@@ -1022,6 +1052,68 @@ fun DetailScreen(
                             uiState = productionProjectState,
                             onCharacterDescriptionChange = onCharacterDescriptionChange,
                             onGenerateProject = onGenerateProductionProject,
+                        )
+                    }
+
+                    // Ready-to-Publish Kit + 3 Hooks + Open Loops + .SRT Captions
+                    item(key = "publish_kit") {
+                        PublishKitSection(
+                            video = analysisState.video,
+                            analysis = analysis,
+                            pack = analysis.publishKit,
+                            brandKit = channelBrandKit,
+                            uiState = publishKitState,
+                            onGenerateKit = onGeneratePublishKit,
+                        )
+                    }
+
+                    // Pre-Publish Viral Audit (Honest Evaluation of Modified Video)
+                    item(key = "pre_publish_audit") {
+                        PrePublishAuditSection(
+                            video = analysisState.video,
+                            analysis = analysis,
+                            report = analysis.prePublishAudit,
+                            ctrTitleInput = ctrTitleInput,
+                            coverHeadlineInput = coverHeadlineInput,
+                            uiState = prePublishAuditState,
+                            onRunAudit = onRunPrePublishAudit,
+                        )
+                    }
+
+                    // Upload Real Video File to Compare Against This Viral Reference
+                    item(key = "uploaded_video_audit") {
+                        UploadedVideoAuditCard(
+                            metadata = uploadedVideoMetadata,
+                            uiState = uploadedVideoAuditState,
+                            defaultTitle = ctrTitleInput.ifBlank {
+                                analysis.productionProject.titleOptions.firstOrNull().orEmpty()
+                            },
+                            defaultNiche = analysis.detectedNiche.ifBlank { analysisState.video.nicheLabel },
+                            compareWithRefLabel = analysisState.video.title,
+                            compareWithRefChannel = analysisState.video.channelTitle,
+                            vlcFrameCount = vlcFrameCount,
+                            onSaveVlcFrames = onSaveVlcFrames,
+                            onPickVideoUri = onPickUploadedVideoUri,
+                            onClearVideo = onClearUploadedVideo,
+                            onAnalyzeVideo = onAnalyzeUploadedVideo,
+                            modifier = Modifier.padding(horizontal = 16.dp),
+                        )
+                    }
+
+                    // Upload Real Thumbnail / Cover Image to Test CTR vs Viral Reference
+                    item(key = "thumbnail_audit") {
+                        ThumbnailAuditCard(
+                            metadata = uploadedThumbnailMetadata,
+                            uiState = thumbnailAuditState,
+                            defaultTitle = ctrTitleInput.ifBlank {
+                                analysis.productionProject.titleOptions.firstOrNull().orEmpty()
+                            },
+                            defaultNiche = analysis.detectedNiche.ifBlank { analysisState.video.nicheLabel },
+                            compareWithRefLabel = analysisState.video.title,
+                            onPickImageUri = onPickThumbnailAuditUri,
+                            onClearImage = onClearThumbnailAudit,
+                            onAnalyzeThumbnail = onAnalyzeThumbnailAudit,
+                            modifier = Modifier.padding(horizontal = 16.dp),
                         )
                     }
 

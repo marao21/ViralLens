@@ -2,19 +2,26 @@ package com.example.data.local
 
 import com.example.data.model.AnglePivotMasterplan
 import com.example.data.model.AngleTitleOption
+import com.example.data.model.AuditFixItem
 import com.example.data.model.BrCompetitorVideo
 import com.example.data.model.BrazilSaturationReport
 import com.example.data.model.BrazilZeroSubBlueprint
 import com.example.data.model.ChannelMiniVideo
 import com.example.data.model.ChannelOutlierReport
 import com.example.data.model.ChannelSpyReport
+import com.example.data.model.ChapterLine
 import com.example.data.model.CharacterSheet
 import com.example.data.model.CommentMiningReport
+import com.example.data.model.CountryPresenceReport
 import com.example.data.model.DeepIntelligencePack
 import com.example.data.model.EmotionalTrigger
+import com.example.data.model.HookVariant
+import com.example.data.model.OpenLoopPoint
 import com.example.data.model.PlaybookStep
+import com.example.data.model.PrePublishAuditReport
 import com.example.data.model.ProductionProjectPack
 import com.example.data.model.ProductionScene
+import com.example.data.model.PublishKitPack
 import com.example.data.model.ScriptBlockGuide
 import com.example.data.model.TitleCtrEvaluation
 import com.example.data.model.ViralAnalysis
@@ -145,6 +152,12 @@ object AnalysisJsonCodec {
         if (analysis.productionProject.isPopulated) {
             put("productionProject", encodeProductionProject(analysis.productionProject))
         }
+        if (analysis.prePublishAudit.isPopulated) {
+            put("prePublishAudit", encodePrePublishAudit(analysis.prePublishAudit))
+        }
+        if (analysis.publishKit.isPopulated) {
+            put("publishKit", encodePublishKit(analysis.publishKit))
+        }
         put("analyzedAtMillis", analysis.analyzedAtMillis)
     }.toString()
 
@@ -226,6 +239,8 @@ object AnalysisJsonCodec {
             deepIntelligence = decodeDeepIntelligence(obj.optJSONObject("deepIntelligence")),
             lastCtrEvaluation = decodeCtrEvaluation(obj.optJSONObject("lastCtrEvaluation")),
             productionProject = decodeProductionProject(obj.optJSONObject("productionProject")),
+            prePublishAudit = decodePrePublishAudit(obj.optJSONObject("prePublishAudit")),
+            publishKit = decodePublishKit(obj.optJSONObject("publishKit")),
             analyzedAtMillis = obj.optLong("analyzedAtMillis", System.currentTimeMillis()),
         )
     }
@@ -372,6 +387,30 @@ object AnalysisJsonCodec {
             put("repeatableFormat", spy.repeatableFormat)
             put("bestDurationSweetSpot", spy.bestDurationSweetSpot)
         })
+        put("globalPresence", JSONArray().apply {
+            pack.globalPresence.forEach { cp ->
+                put(JSONObject().apply {
+                    put("countryCode", cp.countryCode)
+                    put("countryName", cp.countryName)
+                    put("languageCode", cp.languageCode)
+                    put("searchQuery", cp.searchQuery)
+                    put("similarVideosFound", cp.similarVideosFound)
+                    put("topViews", cp.topViews)
+                    put("statusLabel", cp.statusLabel)
+                    put("topMatches", JSONArray().apply {
+                        cp.topMatches.forEach { c ->
+                            put(JSONObject().apply {
+                                put("videoId", c.videoId)
+                                put("title", c.title)
+                                put("channelTitle", c.channelTitle)
+                                put("viewCount", c.viewCount)
+                                put("thumbnailUrl", c.thumbnailUrl)
+                            })
+                        }
+                    })
+                })
+            }
+        })
         put("generatedAtMillis", pack.generatedAtMillis)
     }
 
@@ -459,11 +498,39 @@ object AnalysisJsonCodec {
         } else {
             ChannelSpyReport()
         }
+        val globalArr = obj.optJSONArray("globalPresence") ?: JSONArray()
+        val globalPresence = (0 until globalArr.length()).mapNotNull { i ->
+            globalArr.optJSONObject(i)?.let { cp ->
+                val matchesArr = cp.optJSONArray("topMatches") ?: JSONArray()
+                val matches = (0 until matchesArr.length()).mapNotNull { j ->
+                    matchesArr.optJSONObject(j)?.let { c ->
+                        BrCompetitorVideo(
+                            videoId = c.optString("videoId", ""),
+                            title = c.optString("title", ""),
+                            channelTitle = c.optString("channelTitle", ""),
+                            viewCount = c.optLong("viewCount", 0L),
+                            thumbnailUrl = c.optString("thumbnailUrl", ""),
+                        )
+                    }
+                }
+                CountryPresenceReport(
+                    countryCode = cp.optString("countryCode", ""),
+                    countryName = cp.optString("countryName", ""),
+                    languageCode = cp.optString("languageCode", ""),
+                    searchQuery = cp.optString("searchQuery", ""),
+                    similarVideosFound = cp.optInt("similarVideosFound", 0),
+                    topViews = cp.optLong("topViews", 0L),
+                    statusLabel = cp.optString("statusLabel", ""),
+                    topMatches = matches,
+                )
+            }
+        }
         return DeepIntelligencePack(
             channelOutlier = out,
             commentMining = cm,
             brazilSaturation = sat,
             channelSpy = spy,
+            globalPresence = globalPresence,
             generatedAtMillis = obj.optLong("generatedAtMillis", System.currentTimeMillis()),
         )
     }
@@ -501,6 +568,10 @@ object AnalysisJsonCodec {
         put("projectTitle", project.projectTitle)
         put("basedOnAngle", project.basedOnAngle)
         put("targetDuration", project.targetDuration)
+        put("masterAiInstruction", project.masterAiInstruction)
+        put("whatMadeItViral", JSONArray(project.whatMadeItViral))
+        put("keepVsChangeSummary", project.keepVsChangeSummary)
+        put("titleOptions", JSONArray(project.titleOptions))
         put("visualStyleLock", project.visualStyleLock)
         put("characterSheet", JSONObject().apply {
             val cs = project.characterSheet
@@ -512,6 +583,7 @@ object AnalysisJsonCodec {
         })
         put("thumbnailPrompt", project.thumbnailPrompt)
         put("voiceDirection", project.voiceDirection)
+        put("editingAndPacingGuide", project.editingAndPacingGuide)
         put("scenes", JSONArray().apply {
             project.scenes.forEach { s ->
                 put(JSONObject().apply {
@@ -522,10 +594,13 @@ object AnalysisJsonCodec {
                     put("aiVideoPrompt", s.aiVideoPrompt)
                     put("sfxAndTransition", s.sfxAndTransition)
                     put("onScreenText", s.onScreenText)
+                    put("brollKeywordsEn", s.brollKeywordsEn)
+                    put("aiImagePrompt", s.aiImagePrompt)
                 })
             }
         })
         put("errorPreventionChecklist", JSONArray(project.errorPreventionChecklist))
+        put("targetSceneCount", project.targetSceneCount)
         put("generatedAtMillis", project.generatedAtMillis)
     }
 
@@ -554,6 +629,8 @@ object AnalysisJsonCodec {
                     aiVideoPrompt = s.optString("aiVideoPrompt", ""),
                     sfxAndTransition = s.optString("sfxAndTransition", ""),
                     onScreenText = s.optString("onScreenText", ""),
+                    brollKeywordsEn = s.optString("brollKeywordsEn", ""),
+                    aiImagePrompt = s.optString("aiImagePrompt", ""),
                 )
             }
         }
@@ -561,17 +638,189 @@ object AnalysisJsonCodec {
         val checklist = (0 until checklistArr.length()).mapNotNull {
             checklistArr.optString(it).takeIf(String::isNotBlank)
         }
+        val viralArr = obj.optJSONArray("whatMadeItViral") ?: JSONArray()
+        val whatMadeItViral = (0 until viralArr.length()).mapNotNull {
+            viralArr.optString(it).takeIf(String::isNotBlank)
+        }
+        val titleArr = obj.optJSONArray("titleOptions") ?: JSONArray()
+        val titleOptions = (0 until titleArr.length()).mapNotNull {
+            titleArr.optString(it).takeIf(String::isNotBlank)
+        }
         return ProductionProjectPack(
             projectTitle = obj.optString("projectTitle", ""),
             basedOnAngle = obj.optString("basedOnAngle", ""),
             targetDuration = obj.optString("targetDuration", ""),
+            masterAiInstruction = obj.optString("masterAiInstruction", ""),
+            whatMadeItViral = whatMadeItViral,
+            keepVsChangeSummary = obj.optString("keepVsChangeSummary", ""),
+            titleOptions = titleOptions,
             visualStyleLock = obj.optString("visualStyleLock", ""),
             characterSheet = cs,
             thumbnailPrompt = obj.optString("thumbnailPrompt", ""),
             voiceDirection = obj.optString("voiceDirection", ""),
+            editingAndPacingGuide = obj.optString("editingAndPacingGuide", ""),
             scenes = scenes,
             errorPreventionChecklist = checklist,
+            targetSceneCount = obj.optInt("targetSceneCount", scenes.size),
             generatedAtMillis = obj.optLong("generatedAtMillis", System.currentTimeMillis()),
+        )
+    }
+
+    private fun encodePrePublishAudit(audit: PrePublishAuditReport): JSONObject = JSONObject().apply {
+        put("auditedTitle", audit.auditedTitle)
+        put("auditedChanges", audit.auditedChanges)
+        put("auditedHook", audit.auditedHook)
+        put("auditedCover", audit.auditedCover)
+        put("plannedDuration", audit.plannedDuration)
+        put("viralChancePercent", audit.viralChancePercent)
+        put("verdictLabel", audit.verdictLabel)
+        put("honestSummary", audit.honestSummary)
+        put("differentiationScore", audit.differentiationScore)
+        put("clickPowerScore", audit.clickPowerScore)
+        put("retentionHookScore", audit.retentionHookScore)
+        put("marketTimingScore", audit.marketTimingScore)
+        put("whatIsWorking", JSONArray(audit.whatIsWorking))
+        put("criticalFixes", JSONArray().apply {
+            audit.criticalFixes.forEach { f ->
+                put(JSONObject().apply {
+                    put("priority", f.priority)
+                    put("area", f.area)
+                    put("problem", f.problem)
+                    put("howToFix", f.howToFix)
+                    put("estimatedGain", f.estimatedGain)
+                })
+            }
+        })
+        put("improvedTitleSuggestion", audit.improvedTitleSuggestion)
+        put("improvedHookSuggestion", audit.improvedHookSuggestion)
+        put("publishReadyChecklist", JSONArray(audit.publishReadyChecklist))
+        put("generatedAtMillis", audit.generatedAtMillis)
+    }
+
+    private fun decodePrePublishAudit(obj: JSONObject?): PrePublishAuditReport {
+        if (obj == null) return PrePublishAuditReport()
+        val workingArr = obj.optJSONArray("whatIsWorking") ?: JSONArray()
+        val working = (0 until workingArr.length()).mapNotNull {
+            workingArr.optString(it).takeIf(String::isNotBlank)
+        }
+        val fixesArr = obj.optJSONArray("criticalFixes") ?: JSONArray()
+        val fixes = (0 until fixesArr.length()).mapNotNull { i ->
+            fixesArr.optJSONObject(i)?.let { f ->
+                AuditFixItem(
+                    priority = f.optString("priority", "MÉDIA"),
+                    area = f.optString("area", ""),
+                    problem = f.optString("problem", ""),
+                    howToFix = f.optString("howToFix", ""),
+                    estimatedGain = f.optString("estimatedGain", ""),
+                )
+            }
+        }
+        val checkArr = obj.optJSONArray("publishReadyChecklist") ?: JSONArray()
+        val checklist = (0 until checkArr.length()).mapNotNull {
+            checkArr.optString(it).takeIf(String::isNotBlank)
+        }
+        return PrePublishAuditReport(
+            auditedTitle = obj.optString("auditedTitle", ""),
+            auditedChanges = obj.optString("auditedChanges", ""),
+            auditedHook = obj.optString("auditedHook", ""),
+            auditedCover = obj.optString("auditedCover", ""),
+            plannedDuration = obj.optString("plannedDuration", ""),
+            viralChancePercent = obj.optInt("viralChancePercent", 0),
+            verdictLabel = obj.optString("verdictLabel", ""),
+            honestSummary = obj.optString("honestSummary", ""),
+            differentiationScore = obj.optInt("differentiationScore", 0),
+            clickPowerScore = obj.optInt("clickPowerScore", 0),
+            retentionHookScore = obj.optInt("retentionHookScore", 0),
+            marketTimingScore = obj.optInt("marketTimingScore", 0),
+            whatIsWorking = working,
+            criticalFixes = fixes,
+            improvedTitleSuggestion = obj.optString("improvedTitleSuggestion", ""),
+            improvedHookSuggestion = obj.optString("improvedHookSuggestion", ""),
+            publishReadyChecklist = checklist,
+            generatedAtMillis = obj.optLong("generatedAtMillis", System.currentTimeMillis()),
+        )
+    }
+
+    private fun encodePublishKit(kit: PublishKitPack): JSONObject = JSONObject().apply {
+        put("seoDescriptionPt", kit.seoDescriptionPt)
+        put("creditsNotePt", kit.creditsNotePt)
+        put("mentionedChannels", JSONArray(kit.mentionedChannels))
+        put("chapters", JSONArray().apply {
+            kit.chapters.forEach { ch ->
+                put(JSONObject().apply {
+                    put("timestamp", ch.timestamp)
+                    put("titlePt", ch.titlePt)
+                })
+            }
+        })
+        put("hashtags", JSONArray(kit.hashtags))
+        put("videoTags", JSONArray(kit.videoTags))
+        put("pinnedCommentPt", kit.pinnedCommentPt)
+        put("endScreenHookPt", kit.endScreenHookPt)
+        put("nextEpisodeIdeaPt", kit.nextEpisodeIdeaPt)
+        put("hookVariants", JSONArray().apply {
+            kit.hookVariants.forEach { h ->
+                put(JSONObject().apply {
+                    put("style", h.style)
+                    put("scriptPt", h.scriptPt)
+                })
+            }
+        })
+        put("openLoops", JSONArray().apply {
+            kit.openLoops.forEach { l ->
+                put(JSONObject().apply {
+                    put("timestamp", l.timestamp)
+                    put("openQuestionPt", l.openQuestionPt)
+                    put("payoffHintPt", l.payoffHintPt)
+                })
+            }
+        })
+        put("generatedAtMillis", kit.generatedAtMillis)
+    }
+
+    private fun decodePublishKit(obj: JSONObject?): PublishKitPack {
+        if (obj == null) return PublishKitPack()
+        val chArr = obj.optJSONArray("chapters") ?: JSONArray()
+        val chapters = (0 until chArr.length()).mapNotNull { i ->
+            chArr.optJSONObject(i)?.let {
+                ChapterLine(it.optString("timestamp", "00:00"), it.optString("titlePt", ""))
+            }?.takeIf { it.titlePt.isNotBlank() }
+        }
+        val tagsArr = obj.optJSONArray("hashtags") ?: JSONArray()
+        val hashtags = (0 until tagsArr.length()).mapNotNull { tagsArr.optString(it).takeIf(String::isNotBlank) }
+        val hArr = obj.optJSONArray("hookVariants") ?: JSONArray()
+        val hooks = (0 until hArr.length()).mapNotNull { i ->
+            hArr.optJSONObject(i)?.let {
+                HookVariant(it.optString("style", "Gancho"), it.optString("scriptPt", ""))
+            }?.takeIf { it.scriptPt.isNotBlank() }
+        }
+        val lArr = obj.optJSONArray("openLoops") ?: JSONArray()
+        val loops = (0 until lArr.length()).mapNotNull { i ->
+            lArr.optJSONObject(i)?.let {
+                OpenLoopPoint(
+                    timestamp = it.optString("timestamp", "00:45"),
+                    openQuestionPt = it.optString("openQuestionPt", ""),
+                    payoffHintPt = it.optString("payoffHintPt", ""),
+                )
+            }?.takeIf { it.openQuestionPt.isNotBlank() }
+        }
+        val mentionsArr = obj.optJSONArray("mentionedChannels") ?: JSONArray()
+        val mentions = (0 until mentionsArr.length()).mapNotNull { mentionsArr.optString(it).takeIf(String::isNotBlank) }
+        val vTagsArr = obj.optJSONArray("videoTags") ?: JSONArray()
+        val videoTags = (0 until vTagsArr.length()).mapNotNull { vTagsArr.optString(it).takeIf(String::isNotBlank) }
+        return PublishKitPack(
+            seoDescriptionPt = obj.optString("seoDescriptionPt", ""),
+            creditsNotePt = obj.optString("creditsNotePt", ""),
+            mentionedChannels = mentions,
+            chapters = chapters,
+            hashtags = hashtags,
+            videoTags = videoTags,
+            pinnedCommentPt = obj.optString("pinnedCommentPt", ""),
+            endScreenHookPt = obj.optString("endScreenHookPt", ""),
+            nextEpisodeIdeaPt = obj.optString("nextEpisodeIdeaPt", ""),
+            hookVariants = hooks,
+            openLoops = loops,
+            generatedAtMillis = obj.optLong("generatedAtMillis", 0L),
         )
     }
 }

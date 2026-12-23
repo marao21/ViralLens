@@ -499,30 +499,40 @@ class ViralAiAnalyzer {
 
         return withContext(Dispatchers.IO) {
             try {
-                val jsonString = try {
-                    runWithFallback(
-                        primary = primaryAnalysisModel,
-                        fallback = fallbackAnalysisModel,
-                    ) { model ->
-                        val buffer = StringBuilder()
-                        model.generateContentStream(inputContent).collect { chunk ->
-                            val delta = chunk.text
-                            if (!delta.isNullOrEmpty()) {
-                                buffer.append(delta)
-                                onProgressChars(buffer.length)
-                            }
-                        }
-                        buffer.toString()
-                    }
-                } catch (streamError: UnknownException) {
-                    if (hasNonTransientCause(streamError)) throw streamError
-                    Log.w(
-                        TAG,
-                        "Streaming returned UnknownException (${fullCauseChainMessage(streamError)}); retrying unary request",
-                        streamError
+                val jsonString = if (AiProviderRuntime.isExternalActive()) {
+                    AiProviderRuntime.client.generateJson(
+                        systemInstruction = AiSchemaHints.ANALYSIS_SYSTEM,
+                        prompt = promptText,
+                        schemaHint = AiSchemaHints.ANALYSIS_JSON,
+                        maxTokens = 6144,
+                        onProgressChars = onProgressChars,
                     )
-                    withTimeout(FALLBACK_TIMEOUT_MS) {
-                        fallbackAnalysisModel.generateContent(inputContent).text.orEmpty()
+                } else {
+                    try {
+                        runWithFallback(
+                            primary = primaryAnalysisModel,
+                            fallback = fallbackAnalysisModel,
+                        ) { model ->
+                            val buffer = StringBuilder()
+                            model.generateContentStream(inputContent).collect { chunk ->
+                                val delta = chunk.text
+                                if (!delta.isNullOrEmpty()) {
+                                    buffer.append(delta)
+                                    onProgressChars(buffer.length)
+                                }
+                            }
+                            buffer.toString()
+                        }
+                    } catch (streamError: UnknownException) {
+                        if (hasNonTransientCause(streamError)) throw streamError
+                        Log.w(
+                            TAG,
+                            "Streaming returned UnknownException (${fullCauseChainMessage(streamError)}); retrying unary request",
+                            streamError
+                        )
+                        withTimeout(FALLBACK_TIMEOUT_MS) {
+                            fallbackAnalysisModel.generateContent(inputContent).text.orEmpty()
+                        }
                     }
                 }
 
@@ -551,15 +561,24 @@ class ViralAiAnalyzer {
         """.trimIndent()
 
         return try {
-            val jsonString = runWithFallback(
-                primary = primaryRadarModel,
-                fallback = fallbackRadarModel,
-            ) { model ->
-                val buffer = StringBuilder()
-                model.generateContentStream(prompt).collect { chunk ->
-                    buffer.append(chunk.text.orEmpty())
+            val jsonString = if (AiProviderRuntime.isExternalActive()) {
+                AiProviderRuntime.client.generateJson(
+                    systemInstruction = AiSchemaHints.ANALYSIS_SYSTEM,
+                    prompt = prompt,
+                    schemaHint = AiSchemaHints.NICHE_RADAR_JSON,
+                    maxTokens = 2048,
+                )
+            } else {
+                runWithFallback(
+                    primary = primaryRadarModel,
+                    fallback = fallbackRadarModel,
+                ) { model ->
+                    val buffer = StringBuilder()
+                    model.generateContentStream(prompt).collect { chunk ->
+                        buffer.append(chunk.text.orEmpty())
+                    }
+                    buffer.toString()
                 }
-                buffer.toString()
             }
             if (jsonString.isBlank()) {
                 return Result.failure(IllegalStateException("Resposta vazia ao diagnosticar nicho."))
@@ -634,20 +653,40 @@ class ViralAiAnalyzer {
         }
 
         return try {
-            val reply = runWithFallback(
-                primary = primaryChatModel,
-                fallback = fallbackChatModel,
-            ) { model ->
-                val chat = model.startChat(history = chatHistory)
-                val acc = StringBuilder()
-                chat.sendMessageStream(userQuestion).collect { chunk ->
-                    val delta = chunk.text
-                    if (!delta.isNullOrEmpty()) {
-                        acc.append(delta)
-                        onDelta(acc.toString())
+            val reply = if (AiProviderRuntime.isExternalActive()) {
+                val contextIntro = "Contexto do vídeo analisado:\n" +
+                    "Título: ${video.title}\n" +
+                    "Canal: ${video.channelTitle}\n" +
+                    "Nicho: ${analysis.detectedNiche}\n" +
+                    "Score viral: ${analysis.overallViralScore}/100 (${analysis.classification})\n" +
+                    "Resumo da análise: ${analysis.executiveSummary}\n" +
+                    "Título psicologia: ${analysis.titlePsychology}\n" +
+                    "Thumbnail: ${analysis.thumbnailVisualAnalysis}\n" +
+                    "Gancho 30s: ${analysis.hookFirst30Seconds}"
+                AiProviderRuntime.client.generateChatReply(
+                    systemInstruction = AiSchemaHints.ANALYSIS_SYSTEM,
+                    contextIntro = contextIntro,
+                    history = history,
+                    userQuestion = userQuestion,
+                    maxTokens = 2048,
+                    onDelta = onDelta,
+                )
+            } else {
+                runWithFallback(
+                    primary = primaryChatModel,
+                    fallback = fallbackChatModel,
+                ) { model ->
+                    val chat = model.startChat(history = chatHistory)
+                    val acc = StringBuilder()
+                    chat.sendMessageStream(userQuestion).collect { chunk ->
+                        val delta = chunk.text
+                        if (!delta.isNullOrEmpty()) {
+                            acc.append(delta)
+                            onDelta(acc.toString())
+                        }
                     }
+                    acc.toString()
                 }
-                acc.toString()
             }
             if (reply.isBlank()) {
                 Result.failure(IllegalStateException("A IA não retornou resposta."))
@@ -702,30 +741,40 @@ class ViralAiAnalyzer {
 
         return withContext(Dispatchers.IO) {
             try {
-                val jsonString = try {
-                    runWithFallback(
-                        primary = primaryAnglePivotModel,
-                        fallback = fallbackAnglePivotModel,
-                    ) { model ->
-                        val buffer = StringBuilder()
-                        model.generateContentStream(promptText).collect { chunk ->
-                            val delta = chunk.text
-                            if (!delta.isNullOrEmpty()) {
-                                buffer.append(delta)
-                                onProgressChars(buffer.length)
-                            }
-                        }
-                        buffer.toString()
-                    }
-                } catch (streamError: UnknownException) {
-                    if (hasNonTransientCause(streamError)) throw streamError
-                    Log.w(
-                        TAG,
-                        "Angle pivot streaming hit UnknownException (${fullCauseChainMessage(streamError)}); retrying unary",
-                        streamError
+                val jsonString = if (AiProviderRuntime.isExternalActive()) {
+                    AiProviderRuntime.client.generateJson(
+                        systemInstruction = AiSchemaHints.ANALYSIS_SYSTEM,
+                        prompt = promptText,
+                        schemaHint = AiSchemaHints.ANGLE_PIVOT_JSON,
+                        maxTokens = 6144,
+                        onProgressChars = onProgressChars,
                     )
-                    withTimeout(FALLBACK_TIMEOUT_MS) {
-                        fallbackAnglePivotModel.generateContent(promptText).text.orEmpty()
+                } else {
+                    try {
+                        runWithFallback(
+                            primary = primaryAnglePivotModel,
+                            fallback = fallbackAnglePivotModel,
+                        ) { model ->
+                            val buffer = StringBuilder()
+                            model.generateContentStream(promptText).collect { chunk ->
+                                val delta = chunk.text
+                                if (!delta.isNullOrEmpty()) {
+                                    buffer.append(delta)
+                                    onProgressChars(buffer.length)
+                                }
+                            }
+                            buffer.toString()
+                        }
+                    } catch (streamError: UnknownException) {
+                        if (hasNonTransientCause(streamError)) throw streamError
+                        Log.w(
+                            TAG,
+                            "Angle pivot streaming hit UnknownException (${fullCauseChainMessage(streamError)}); retrying unary",
+                            streamError
+                        )
+                        withTimeout(FALLBACK_TIMEOUT_MS) {
+                            fallbackAnglePivotModel.generateContent(promptText).text.orEmpty()
+                        }
                     }
                 }
 
@@ -772,30 +821,40 @@ class ViralAiAnalyzer {
 
         return withContext(Dispatchers.IO) {
             try {
-                val jsonString = try {
-                    runWithFallback(
-                        primary = primaryBrazilModel,
-                        fallback = fallbackBrazilModel,
-                    ) { model ->
-                        val buffer = StringBuilder()
-                        model.generateContentStream(promptText).collect { chunk ->
-                            val delta = chunk.text
-                            if (!delta.isNullOrEmpty()) {
-                                buffer.append(delta)
-                                onProgressChars(buffer.length)
-                            }
-                        }
-                        buffer.toString()
-                    }
-                } catch (streamError: UnknownException) {
-                    if (hasNonTransientCause(streamError)) throw streamError
-                    Log.w(
-                        TAG,
-                        "Brazil blueprint streaming hit UnknownException (${fullCauseChainMessage(streamError)}); retrying unary",
-                        streamError
+                val jsonString = if (AiProviderRuntime.isExternalActive()) {
+                    AiProviderRuntime.client.generateJson(
+                        systemInstruction = AiSchemaHints.ANALYSIS_SYSTEM,
+                        prompt = promptText,
+                        schemaHint = AiSchemaHints.BRAZIL_BLUEPRINT_JSON,
+                        maxTokens = 3072,
+                        onProgressChars = onProgressChars,
                     )
-                    withTimeout(FALLBACK_TIMEOUT_MS) {
-                        fallbackBrazilModel.generateContent(promptText).text.orEmpty()
+                } else {
+                    try {
+                        runWithFallback(
+                            primary = primaryBrazilModel,
+                            fallback = fallbackBrazilModel,
+                        ) { model ->
+                            val buffer = StringBuilder()
+                            model.generateContentStream(promptText).collect { chunk ->
+                                val delta = chunk.text
+                                if (!delta.isNullOrEmpty()) {
+                                    buffer.append(delta)
+                                    onProgressChars(buffer.length)
+                                }
+                            }
+                            buffer.toString()
+                        }
+                    } catch (streamError: UnknownException) {
+                        if (hasNonTransientCause(streamError)) throw streamError
+                        Log.w(
+                            TAG,
+                            "Brazil blueprint streaming hit UnknownException (${fullCauseChainMessage(streamError)}); retrying unary",
+                            streamError
+                        )
+                        withTimeout(FALLBACK_TIMEOUT_MS) {
+                            fallbackBrazilModel.generateContent(promptText).text.orEmpty()
+                        }
                     }
                 }
 

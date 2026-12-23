@@ -134,7 +134,16 @@ class RecreationRankAnalyzer {
         val validIds = shortlist.map { it.videoId }.toSet()
 
         try {
-            val rawJson = executeWithFallback(prompt)
+            val rawJson = if (AiProviderRuntime.isExternalActive()) {
+                AiProviderRuntime.client.generateJson(
+                    systemInstruction = "Você é um estrategista-chefe de viralização no YouTube Brasil. Escolha o melhor vídeo real para recriar no BR com canal pequeno/0 inscritos usando APENAS videoIds exatos da lista.",
+                    prompt = prompt,
+                    schemaHint = AiSchemaHints.RECREATION_RANK_JSON,
+                    maxTokens = 3072,
+                )
+            } else {
+                executeWithFallback(prompt)
+            }
             val parsed = parseRankingJson(rawJson, shortlist, validIds, poolLabel)
             Result.success(parsed)
         } catch (ce: CancellationException) {

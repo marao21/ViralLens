@@ -1,5 +1,6 @@
 package com.example.data.remote
 
+import com.example.data.model.NicheCategory
 import com.example.data.model.ViralVideo
 import java.time.Instant
 import java.time.temporal.ChronoUnit
@@ -62,7 +63,11 @@ object ViralSearchSeeds {
         val lang = relevanceLanguageFor(regionCode)
         if (categoryId != "0" && categoryId.isNotBlank()) {
             val catSeeds = categorySeeds(categoryId, lang)
-            return listOf("") + catSeeds
+            return if (NicheCategory.isCustomNiche(categoryId) && catSeeds.isNotEmpty()) {
+                catSeeds
+            } else {
+                listOf("") + catSeeds
+            }
         }
         return when (lang) {
             "pt" -> listOf(
@@ -153,10 +158,6 @@ object ViralSearchSeeds {
             else if (isEs) listOf("gameplay", "minecraft", "gta", "record", "reto", "secreto")
             else listOf("gameplay", "minecraft", "gta", "speedrun", "challenge", "secret")
 
-            "10" -> if (isPt) listOf("clipe", "oficial", "ao vivo", "musica", "acustico", "remix")
-            else if (isEs) listOf("video oficial", "en vivo", "musica", "remix", "acustico")
-            else listOf("official video", "live", "music", "acoustic", "remix")
-
             "28" -> if (isPt) listOf("tecnologia", "inteligencia artificial", "celular", "ciencia", "review", "teste")
             else if (isEs) listOf("tecnologia", "inteligencia artificial", "ciencia", "review", "prueba")
             else listOf("tech", "ai", "iphone", "science", "review", "tested")
@@ -185,11 +186,74 @@ object ViralSearchSeeds {
             else if (isEs) listOf("viaje", "historia real", "vlog", "mi vida", "probe")
             else listOf("travel", "vlog", "my life", "true story", "day in the life")
 
+            NicheCategory.NICHE_STORIES -> if (isPt) listOf(
+                "historia real", "misterio", "caso real", "curiosidades", "documentario", "como aconteceu"
+            ) else if (isEs) listOf(
+                "historia real", "misterio", "caso real", "documental", "curiosidades"
+            ) else listOf(
+                "true story", "mystery explained", "untold story", "documentary", "what happened"
+            )
+
+            NicheCategory.NICHE_PSYCHOLOGY -> if (isPt) listOf(
+                "psicologia", "comportamento humano", "manipulacao", "mente humana", "linguagem corporal", "sinais psicologicos"
+            ) else if (isEs) listOf(
+                "psicologia", "comportamiento humano", "manipulacion", "mente humana", "lenguaje corporal"
+            ) else listOf(
+                "psychology", "human behavior", "dark psychology", "body language", "why people"
+            )
+
+            NicheCategory.NICHE_HABITS -> if (isPt) listOf(
+                "habitos", "produtividade", "disciplina", "dopamina", "rotina matinal", "foco"
+            ) else if (isEs) listOf(
+                "habitos", "productividad", "disciplina", "dopamina", "rutina"
+            ) else listOf(
+                "habits", "dopamine detox", "productivity", "discipline", "morning routine"
+            )
+
+            NicheCategory.NICHE_FINANCE -> if (isPt) listOf(
+                "financas pessoais", "erros financeiros", "dinheiro", "educacao financeira", "cartao de credito", "como economizar"
+            ) else if (isEs) listOf(
+                "finanzas personales", "errores de dinero", "educacion financiera", "como ahorrar"
+            ) else listOf(
+                "personal finance", "money mistakes", "saving money", "financial freedom", "credit card"
+            )
+
+            NicheCategory.NICHE_TECH_AI -> if (isPt) listOf(
+                "inteligencia artificial", "ferramentas ia", "tecnologia", "chatgpt", "automacao", "produtividade ia"
+            ) else if (isEs) listOf(
+                "inteligencia artificial", "herramientas ia", "tecnologia", "chatgpt"
+            ) else listOf(
+                "ai tools", "artificial intelligence", "tech explained", "productivity apps", "automation"
+            )
+
             "1" -> if (isPt) listOf("filme", "resumo", "curta", "analise", "cena", "trailer", "animacao")
             else if (isEs) listOf("pelicula", "resumen", "corto", "escena", "animacion", "analisis")
             else listOf("short film", "explained", "movie", "scene", "animation", "trailer")
 
             else -> emptyList()
+        }
+    }
+
+    /**
+     * High-yield queries proven against the live YouTube Data API to surface
+     * small-channel (<100K subs) & medium-channel videos with 1M+ views.
+     */
+    fun outlierSeedsFor(regionCode: String, categoryId: String): List<String> {
+        val lang = relevanceLanguageFor(regionCode)
+        if (categoryId != "0" && categoryId.isNotBlank()) {
+            val catSeeds = categorySeeds(categoryId, lang)
+            if (catSeeds.isNotEmpty()) return catSeeds
+        }
+        return when (lang) {
+            "pt" -> listOf("desafio", "explicado", "documentario", "historia", "experimento", "curiosidades", "teste")
+            "es" -> listOf("reto", "documental", "explicado", "historia", "experimento", "misterio")
+            "fr" -> listOf("documentaire", "experience", "histoire", "defi", "mystere")
+            "de" -> listOf("doku", "experiment", "geschichte", "warum", "test")
+            "it" -> listOf("documentario", "esperimento", "storia", "sfida", "mistero")
+            "ja" -> listOf("検証", "解説", "挑戦", "歴史", "実験")
+            "ko" -> listOf("실험", "챌린지", "이야기", "리뷰", "역사")
+            "zh" -> listOf("實測", "挑戰", "故事", "秘密", "開箱")
+            else -> listOf("explained", "documentary", "challenge", "story", "experiment", "mystery", "tested")
         }
     }
 }

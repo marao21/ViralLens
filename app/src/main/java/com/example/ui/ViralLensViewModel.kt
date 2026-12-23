@@ -1,14 +1,31 @@
 package com.example.ui
 
 import android.app.Application
+import android.content.Intent
 import android.graphics.Bitmap
 import android.net.Uri
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.example.data.ai.AiModelOption
+import com.example.data.ai.AiProviderConfig
+import com.example.data.ai.AiProviderId
+import com.example.data.ai.AiProviderRuntime
 import com.example.data.ai.CoverStudioGenerator
+import com.example.data.ai.StudioScreenshotAnalyzer
+import com.example.data.ai.ThumbnailAbTestAnalyzer
+import com.example.data.ai.ThumbnailAuditAnalyzer
+import com.example.data.ai.UploadedVideoAnalyzer
 import com.example.data.ai.ViralAiAnalyzer
+import com.example.data.local.AiProviderConfigStore
 import com.example.data.local.AppDatabase
+import com.example.data.local.ChannelBrandStore
+import com.example.data.local.ChannelProfileStore
+import com.example.data.local.YouTubeApiKeyStore
+import com.example.data.model.AbThumbnailSlot
+import com.example.data.model.ChannelBrandKit
+import com.example.data.model.ChannelDiagnosticReport
 import com.example.data.model.ChannelFilterMode
+import com.example.data.model.ChannelMatchProfile
 import com.example.data.model.ChannelTier
 import com.example.data.model.ChatMessage
 import com.example.data.model.DurationFilterMode
@@ -19,9 +36,17 @@ import com.example.data.model.NicheRadarResult
 import com.example.data.model.RecreationRankingResult
 import com.example.data.model.RecreationScoreCalculator
 import com.example.data.model.SavedAnalysisItem
+import com.example.data.model.SavedSearchItem
 import com.example.data.model.SavedSortMode
 import com.example.data.model.ScoringMath
+import com.example.data.model.ShortsClipPlanReport
 import com.example.data.model.TitleCtrEvaluation
+import com.example.data.model.StudioScreenshotReport
+import com.example.data.model.ThumbnailAbTestReport
+import com.example.data.model.ThumbnailAuditReport
+import com.example.data.model.UploadedThumbnailMetadata
+import com.example.data.model.UploadedVideoAuditReport
+import com.example.data.model.UploadedVideoMetadata
 import com.example.data.model.ViralAnalysis
 import com.example.data.model.ViralRegion
 import com.example.data.model.ViralVideo
@@ -117,18 +142,136 @@ sealed interface CoverStudioUiState {
 
 sealed interface ProductionProjectUiState {
     data object Idle : ProductionProjectUiState
-    data class Loading(val generatedChars: Int = 0) : ProductionProjectUiState
+    data class Loading(val generatedChars: Int = 0, val stageMessage: String = "") : ProductionProjectUiState
     data class Error(val message: String) : ProductionProjectUiState
 }
 
+sealed interface PrePublishAuditUiState {
+    data object Idle : PrePublishAuditUiState
+    data object Loading : PrePublishAuditUiState
+    data class Error(val message: String) : PrePublishAuditUiState
+}
+
+sealed interface UploadedVideoAuditUiState {
+    data object Idle : UploadedVideoAuditUiState
+    data object ReadingMetadata : UploadedVideoAuditUiState
+    data class Analyzing(val stageMessage: String) : UploadedVideoAuditUiState
+    data class Success(val report: UploadedVideoAuditReport) : UploadedVideoAuditUiState
+    data class Error(val message: String) : UploadedVideoAuditUiState
+}
+
+sealed interface ThumbnailAuditUiState {
+    data object Idle : ThumbnailAuditUiState
+    data object ReadingImage : ThumbnailAuditUiState
+    data object Analyzing : ThumbnailAuditUiState
+    data class Success(val report: ThumbnailAuditReport) : ThumbnailAuditUiState
+    data class Error(val message: String) : ThumbnailAuditUiState
+}
+
+sealed interface StudioAuditUiState {
+    data object Idle : StudioAuditUiState
+    data object ReadingImages : StudioAuditUiState
+    data object Analyzing : StudioAuditUiState
+    data class Success(val report: StudioScreenshotReport) : StudioAuditUiState
+    data class Error(val message: String) : StudioAuditUiState
+}
+
+sealed interface ThumbnailAbTestUiState {
+    data object Idle : ThumbnailAbTestUiState
+    data object LoadingImage : ThumbnailAbTestUiState
+    data object Comparing : ThumbnailAbTestUiState
+    data class Success(val report: ThumbnailAbTestReport) : ThumbnailAbTestUiState
+    data class Error(val message: String) : ThumbnailAbTestUiState
+}
+
+sealed interface PublishKitUiState {
+    data object Idle : PublishKitUiState
+    data object Loading : PublishKitUiState
+    data class Error(val message: String) : PublishKitUiState
+}
+
+sealed interface ChannelMatchUiState {
+    data object Idle : ChannelMatchUiState
+    data class Loading(val stageMessage: String) : ChannelMatchUiState
+    data class Error(val message: String) : ChannelMatchUiState
+}
+
+sealed interface ChannelDiagnosticUiState {
+    data object Idle : ChannelDiagnosticUiState
+    data class Loading(val stageMessage: String) : ChannelDiagnosticUiState
+    data class Success(val report: ChannelDiagnosticReport) : ChannelDiagnosticUiState
+    data class Error(val message: String) : ChannelDiagnosticUiState
+}
+
+sealed interface ShortsClipUiState {
+    data object Idle : ShortsClipUiState
+    data class Loading(val stageMessage: String) : ShortsClipUiState
+    data class Success(val report: ShortsClipPlanReport) : ShortsClipUiState
+    data class Error(val message: String) : ShortsClipUiState
+}
+
+sealed interface ApiKeyUiState {
+    data object Idle : ApiKeyUiState
+    data object Testing : ApiKeyUiState
+    data class Success(val message: String) : ApiKeyUiState
+    data class Error(val message: String) : ApiKeyUiState
+}
+
+sealed interface AiProviderActionState {
+    data object Idle : AiProviderActionState
+    data object Testing : AiProviderActionState
+    data class Success(val message: String) : AiProviderActionState
+    data class Error(val message: String) : AiProviderActionState
+}
+
+sealed interface AiModelsUiState {
+    data object Idle : AiModelsUiState
+    data object Loading : AiModelsUiState
+    data class Loaded(val models: List<AiModelOption>) : AiModelsUiState
+    data class Error(val message: String) : AiModelsUiState
+}
+
 class ViralLensViewModel(application: Application) : AndroidViewModel(application) {
+    private val channelProfileStore = ChannelProfileStore(application)
+    private val apiKeyStore = YouTubeApiKeyStore(application)
+    private val aiProviderStore = AiProviderConfigStore(application)
+    private val youTubeRepository = YouTubeRepository(
+        customKeyProvider = { apiKeyStore.loadCustomKey() },
+    )
     private val repository = ViralLensRepository(
-        youTubeRepository = YouTubeRepository(),
+        youTubeRepository = youTubeRepository,
         aiAnalyzer = ViralAiAnalyzer(),
         savedDao = AppDatabase.getInstance(application).savedAnalysisDao(),
+        savedSearchDao = AppDatabase.getInstance(application).savedSearchDao(),
     )
 
-    val isYouTubeApiConfigured: Boolean = repository.isYouTubeApiConfigured
+    private val _activeAiConfig = MutableStateFlow(aiProviderStore.loadActiveConfig().also {
+        AiProviderRuntime.activeConfig = it
+    })
+    val activeAiConfig: StateFlow<AiProviderConfig> = _activeAiConfig.asStateFlow()
+
+    private val _configuredAiProviders = MutableStateFlow(aiProviderStore.loadConfiguredProviderIds())
+    val configuredAiProviders: StateFlow<Set<AiProviderId>> = _configuredAiProviders.asStateFlow()
+
+    private val _aiActionState = MutableStateFlow<AiProviderActionState>(AiProviderActionState.Idle)
+    val aiActionState: StateFlow<AiProviderActionState> = _aiActionState.asStateFlow()
+
+    private val _aiModelsState = MutableStateFlow<AiModelsUiState>(AiModelsUiState.Idle)
+    val aiModelsState: StateFlow<AiModelsUiState> = _aiModelsState.asStateFlow()
+
+    val isYouTubeApiConfigured: Boolean
+        get() = repository.isYouTubeApiConfigured
+
+    val isDefaultYouTubeKeyConfigured: Boolean = youTubeRepository.isDefaultKeyConfigured
+
+    private val _isUsingCustomKey = MutableStateFlow(youTubeRepository.isUsingCustomKey)
+    val isUsingCustomKey: StateFlow<Boolean> = _isUsingCustomKey.asStateFlow()
+
+    private val _apiKeyInput = MutableStateFlow(apiKeyStore.loadCustomKey())
+    val apiKeyInput: StateFlow<String> = _apiKeyInput.asStateFlow()
+
+    private val _apiKeyUiState = MutableStateFlow<ApiKeyUiState>(ApiKeyUiState.Idle)
+    val apiKeyUiState: StateFlow<ApiKeyUiState> = _apiKeyUiState.asStateFlow()
 
     private val _selectedRegion = MutableStateFlow(ViralRegion.GLOBAL_CODE)
     val selectedRegion: StateFlow<String> = _selectedRegion.asStateFlow()
@@ -136,13 +279,23 @@ class ViralLensViewModel(application: Application) : AndroidViewModel(applicatio
     private val _selectedCategoryId = MutableStateFlow("0")
     val selectedCategoryId: StateFlow<String> = _selectedCategoryId.asStateFlow()
 
+    // Personalized "My Channel" matching
+    private val _matchedChannelProfile = MutableStateFlow<ChannelMatchProfile?>(channelProfileStore.load())
+    val matchedChannelProfile: StateFlow<ChannelMatchProfile?> = _matchedChannelProfile.asStateFlow()
+
+    private val _myChannelInput = MutableStateFlow(_matchedChannelProfile.value?.inputRaw.orEmpty())
+    val myChannelInput: StateFlow<String> = _myChannelInput.asStateFlow()
+
+    private val _channelMatchState = MutableStateFlow<ChannelMatchUiState>(ChannelMatchUiState.Idle)
+    val channelMatchState: StateFlow<ChannelMatchUiState> = _channelMatchState.asStateFlow()
+
     private val _selectedChannelFilter = MutableStateFlow(ChannelFilterMode.ALL)
     val selectedChannelFilter: StateFlow<ChannelFilterMode> = _selectedChannelFilter.asStateFlow()
 
     private val _selectedDurationFilter = MutableStateFlow(DurationFilterMode.MID_3_20)
     val selectedDurationFilter: StateFlow<DurationFilterMode> = _selectedDurationFilter.asStateFlow()
 
-    private val _selectedMinViewsFilter = MutableStateFlow(MinViewsFilterMode.ONE_M)
+    private val _selectedMinViewsFilter = MutableStateFlow(MinViewsFilterMode.ALL)
     val selectedMinViewsFilter: StateFlow<MinViewsFilterMode> = _selectedMinViewsFilter.asStateFlow()
 
     private val _exploreSort = MutableStateFlow(ExploreSortMode.OUTLIER)
@@ -153,8 +306,10 @@ class ViralLensViewModel(application: Application) : AndroidViewModel(applicatio
     )
 
     private var feedCursor = ViralFeedCursor()
+    private var outlierQuerySlot = 0
     private var feedJob: Job? = null
     private var loadMoreJob: Job? = null
+    private var filterSearchJob: Job? = null
 
     private val _isLoadingMore = MutableStateFlow(false)
     val isLoadingMore: StateFlow<Boolean> = _isLoadingMore.asStateFlow()
@@ -174,7 +329,8 @@ class ViralLensViewModel(application: Application) : AndroidViewModel(applicatio
     ) { state, sortMode, channelFilter, durationFilter, minViewsFilter ->
         if (state is TrendingUiState.Success) {
             val filteredByViews = state.videos.filter { video ->
-                video.viewCount >= minViewsFilter.minViews
+                video.categoryId != NicheCategory.MUSIC_CATEGORY_ID &&
+                    video.viewCount >= minViewsFilter.minViews
             }
             val filteredByDuration = filteredByViews.filter { video ->
                 val secs = video.durationSeconds
@@ -206,7 +362,7 @@ class ViralLensViewModel(application: Application) : AndroidViewModel(applicatio
                 ExploreSortMode.VIEWS -> filteredByChannel.sortedByDescending { it.viewCount }
                 ExploreSortMode.ENGAGEMENT -> filteredByChannel.sortedByDescending { it.engagementRatePercent }
             }
-            TrendingUiState.Success(sorted)
+            TrendingUiState.Success(sorted.take(MAX_FEED_VIDEOS))
         } else {
             state
         }
@@ -285,6 +441,65 @@ class ViralLensViewModel(application: Application) : AndroidViewModel(applicatio
     private val _productionProjectState = MutableStateFlow<ProductionProjectUiState>(ProductionProjectUiState.Idle)
     val productionProjectState: StateFlow<ProductionProjectUiState> = _productionProjectState.asStateFlow()
 
+    // Pre-Publish Viral Audit (my modified video evaluation)
+    private val _prePublishAuditState = MutableStateFlow<PrePublishAuditUiState>(PrePublishAuditUiState.Idle)
+    val prePublishAuditState: StateFlow<PrePublishAuditUiState> = _prePublishAuditState.asStateFlow()
+
+    // Uploaded Local Video AI Audit (Photo Picker -> real video/frames analysis)
+    private val uploadedVideoAnalyzer = UploadedVideoAnalyzer()
+    private val _uploadedVideoMetadata = MutableStateFlow<UploadedVideoMetadata?>(null)
+    val uploadedVideoMetadata: StateFlow<UploadedVideoMetadata?> = _uploadedVideoMetadata.asStateFlow()
+    private val _vlcCapturedFrames = MutableStateFlow<List<Pair<Long, Bitmap>>>(emptyList())
+    val vlcCapturedFrames: StateFlow<List<Pair<Long, Bitmap>>> = _vlcCapturedFrames.asStateFlow()
+    private val _uploadedVideoAuditState = MutableStateFlow<UploadedVideoAuditUiState>(UploadedVideoAuditUiState.Idle)
+    val uploadedVideoAuditState: StateFlow<UploadedVideoAuditUiState> = _uploadedVideoAuditState.asStateFlow()
+    private val uploadedVideoAuditCache = mutableMapOf<String, UploadedVideoAuditReport>()
+
+    // Uploaded Thumbnail / Cover AI Audit (OpenDocument -> real image multimodal analysis)
+    private val thumbnailAuditAnalyzer = ThumbnailAuditAnalyzer()
+    private val _uploadedThumbnailMetadata = MutableStateFlow<UploadedThumbnailMetadata?>(null)
+    val uploadedThumbnailMetadata: StateFlow<UploadedThumbnailMetadata?> = _uploadedThumbnailMetadata.asStateFlow()
+    private val _thumbnailAuditState = MutableStateFlow<ThumbnailAuditUiState>(ThumbnailAuditUiState.Idle)
+    val thumbnailAuditState: StateFlow<ThumbnailAuditUiState> = _thumbnailAuditState.asStateFlow()
+
+    // Fixed Channel Brand Kit (persisted locally via SharedPreferences JSON)
+    private val channelBrandStore = ChannelBrandStore(application)
+    private val _channelBrandKit = MutableStateFlow(channelBrandStore.load())
+    val channelBrandKit: StateFlow<ChannelBrandKit> = _channelBrandKit.asStateFlow()
+
+    // Post-Publish YouTube Studio Screenshot Analyzer
+    private val studioScreenshotAnalyzer = StudioScreenshotAnalyzer()
+    private val _studioScreenshots = MutableStateFlow<List<Bitmap>>(emptyList())
+    val studioScreenshots: StateFlow<List<Bitmap>> = _studioScreenshots.asStateFlow()
+    private val _studioAuditState = MutableStateFlow<StudioAuditUiState>(StudioAuditUiState.Idle)
+    val studioAuditState: StateFlow<StudioAuditUiState> = _studioAuditState.asStateFlow()
+
+    // A/B Thumbnail & Title Test
+    private val thumbnailAbTestAnalyzer = ThumbnailAbTestAnalyzer()
+    private val _abSlotA = MutableStateFlow<AbThumbnailSlot?>(null)
+    val abSlotA: StateFlow<AbThumbnailSlot?> = _abSlotA.asStateFlow()
+    private val _abSlotB = MutableStateFlow<AbThumbnailSlot?>(null)
+    val abSlotB: StateFlow<AbThumbnailSlot?> = _abSlotB.asStateFlow()
+    private val _abTestState = MutableStateFlow<ThumbnailAbTestUiState>(ThumbnailAbTestUiState.Idle)
+    val abTestState: StateFlow<ThumbnailAbTestUiState> = _abTestState.asStateFlow()
+
+    // Ready-to-Publish Kit + Open Loops + Hook Variants
+    private val _publishKitState = MutableStateFlow<PublishKitUiState>(PublishKitUiState.Idle)
+    val publishKitState: StateFlow<PublishKitUiState> = _publishKitState.asStateFlow()
+
+    // Full Channel Diagnostic Analyzer (URL of channel, @handle, or any posted video URL)
+    private val _channelDiagnosticInput = MutableStateFlow("")
+    val channelDiagnosticInput: StateFlow<String> = _channelDiagnosticInput.asStateFlow()
+    private val _channelDiagnosticState = MutableStateFlow<ChannelDiagnosticUiState>(ChannelDiagnosticUiState.Idle)
+    val channelDiagnosticState: StateFlow<ChannelDiagnosticUiState> = _channelDiagnosticState.asStateFlow()
+
+    // Shorts Clip Extractor (2 to 5 cuts from any YouTube video URL)
+    private val _shortsClipUrlInput = MutableStateFlow("")
+    val shortsClipUrlInput: StateFlow<String> = _shortsClipUrlInput.asStateFlow()
+    private val _shortsClipState = MutableStateFlow<ShortsClipUiState>(ShortsClipUiState.Idle)
+    val shortsClipState: StateFlow<ShortsClipUiState> = _shortsClipState.asStateFlow()
+    private val shortsClipCache = mutableMapOf<String, ShortsClipPlanReport>()
+
     // Saved analyses search & sort
     private val _savedSearchQuery = MutableStateFlow("")
     val savedSearchQuery: StateFlow<String> = _savedSearchQuery.asStateFlow()
@@ -317,6 +532,16 @@ class ViralLensViewModel(application: Application) : AndroidViewModel(applicatio
         started = SharingStarted.WhileSubscribed(5000),
         initialValue = emptyList(),
     )
+
+    val savedSearches: StateFlow<List<SavedSearchItem>> = repository.savedSearches
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5000),
+            initialValue = emptyList(),
+        )
+
+    private val _pendingNavigateToExplore = MutableStateFlow(false)
+    val pendingNavigateToExplore: StateFlow<Boolean> = _pendingNavigateToExplore.asStateFlow()
 
     // Niche Pattern Radar
     private val _nicheRadarState = MutableStateFlow<NicheRadarUiState>(NicheRadarUiState.Idle)
@@ -358,38 +583,56 @@ class ViralLensViewModel(application: Application) : AndroidViewModel(applicatio
     fun selectDurationFilter(mode: DurationFilterMode) {
         if (_selectedDurationFilter.value == mode) return
         _selectedDurationFilter.value = mode
-        if (repository.isYouTubeApiConfigured) {
-            // Reset search cursor when duration changes so search API uses the exact new videoDuration
-            refreshTrending()
-        }
+        onTightFilterSelectionChanged()
     }
 
     fun selectChannelFilter(mode: ChannelFilterMode) {
+        if (_selectedChannelFilter.value == mode) return
         _selectedChannelFilter.value = mode
-        maybeTopUpIfLow()
+        onTightFilterSelectionChanged()
     }
 
     fun selectMinViewsFilter(mode: MinViewsFilterMode) {
+        if (_selectedMinViewsFilter.value == mode) return
         _selectedMinViewsFilter.value = mode
-        maybeTopUpIfLow()
+        onTightFilterSelectionChanged()
     }
 
-    private fun maybeTopUpIfLow() {
+    private fun onTightFilterSelectionChanged() {
+        filterSearchJob?.cancel()
+        loadMoreJob?.cancel()
+        _isLoadingMore.value = false
+        updateCanLoadMoreFromCurrent()
+        ensureMatchesForActiveFilters()
+    }
+
+    private fun isTightFilterActive(): Boolean {
+        val channel = _selectedChannelFilter.value
+        val minViews = _selectedMinViewsFilter.value
+        val duration = _selectedDurationFilter.value
+        return channel == ChannelFilterMode.SMALL ||
+            channel == ChannelFilterMode.MEDIUM ||
+            minViews == MinViewsFilterMode.ONE_M ||
+            minViews == MinViewsFilterMode.TEN_M ||
+            duration == DurationFilterMode.SHORT_UNDER_3 ||
+            duration == DurationFilterMode.LONG_OVER_20
+    }
+
+    private fun outlierWindowForSlot(slot: Int): Int = when {
+        slot < 6 -> 1 // 90-day rolling window catches real small-channel 1M+ breakouts
+        slot < 12 -> 2 // 180-day window
+        else -> 3 // 365-day window
+    }
+
+    private fun updateCanLoadMoreFromCurrent() {
         val current = _rawTrendingState.value as? TrendingUiState.Success ?: return
         val matchCount = current.videos.count(::matchesActiveFilters)
-        if (
-            matchCount < 8 &&
-            !feedCursor.trendingExhausted &&
-            !feedCursor.searchQuotaHit &&
-            feedCursor.hasMore &&
-            !_isLoadingMore.value &&
-            feedJob?.isActive != true
-        ) {
-            loadMoreTrending()
-        }
+        val hasMoreSource = isTightFilterActive() || feedCursor.hasMore
+        _canLoadMore.value = hasMoreSource && !feedCursor.searchQuotaHit && matchCount < MAX_FEED_VIDEOS
     }
 
     private fun matchesActiveFilters(video: ViralVideo): Boolean {
+        if (video.categoryId == NicheCategory.MUSIC_CATEGORY_ID) return false
         val minViews = _selectedMinViewsFilter.value.minViews
         if (video.viewCount < minViews) return false
         val secs = video.durationSeconds
@@ -408,6 +651,96 @@ class ViralLensViewModel(application: Application) : AndroidViewModel(applicatio
         }
     }
 
+    private suspend fun fetchOutlierMatchesInto(
+        accumulated: LinkedHashMap<String, ViralVideo>,
+        region: String,
+        category: String,
+        duration: DurationFilterMode,
+        maxCalls: Int,
+        minTargetMatches: Int = MIN_FILTER_MATCHES,
+    ) {
+        var calls = 0
+        while (
+            calls < maxCalls &&
+            !feedCursor.searchQuotaHit &&
+            accumulated.values.count(::matchesActiveFilters) < minTargetMatches
+        ) {
+            val slot = outlierQuerySlot++
+            val windowIndex = outlierWindowForSlot(slot)
+            calls++
+            val result = repository.fetchOutlierSearchBatch(
+                regionCode = region,
+                categoryId = category,
+                durationFilter = duration,
+                querySlot = slot,
+                windowIndex = windowIndex,
+            )
+            result.fold(
+                onSuccess = { page ->
+                    if (page.nextCursor.searchQuotaHit) {
+                        feedCursor = feedCursor.copy(searchQuotaHit = true, hasMore = false)
+                        page.warningMessage?.let { _loadMoreNotice.value = it }
+                        return
+                    }
+                    page.warningMessage?.let { _loadMoreNotice.value = it }
+                    var added = 0
+                    page.videos.forEach { video ->
+                        if (accumulated.putIfAbsent(video.videoId, video) == null) {
+                            added++
+                        }
+                    }
+                    if (added > 0) {
+                        _rawTrendingState.value = TrendingUiState.Success(accumulated.values.toList())
+                    }
+                },
+                onFailure = { err ->
+                    val errMsg = err.localizedMessage.orEmpty()
+                    val isQuotaErr = errMsg.contains("403") || errMsg.contains("429") ||
+                        errMsg.contains("Cota", ignoreCase = true) ||
+                        errMsg.contains("quota", ignoreCase = true)
+                    if (isQuotaErr) {
+                        feedCursor = feedCursor.copy(searchQuotaHit = true, hasMore = false)
+                    }
+                    _loadMoreNotice.value = errMsg.ifBlank { "Falha ao buscar outliers para este filtro." }
+                    return
+                }
+            )
+        }
+    }
+
+    private fun ensureMatchesForActiveFilters(maxCalls: Int = 2) {
+        if (!repository.isYouTubeApiConfigured) return
+        if (!isTightFilterActive()) return
+        if (feedCursor.searchQuotaHit) return
+        if (feedJob?.isActive == true || filterSearchJob?.isActive == true) return
+
+        val currentSuccess = _rawTrendingState.value as? TrendingUiState.Success ?: return
+        if (currentSuccess.videos.count(::matchesActiveFilters) >= MIN_FILTER_MATCHES) return
+
+        val region = _selectedRegion.value
+        val category = _selectedCategoryId.value
+        val duration = _selectedDurationFilter.value
+
+        filterSearchJob = viewModelScope.launch {
+            _isLoadingMore.value = true
+            _loadMoreNotice.value = null
+            try {
+                val accumulated = LinkedHashMap<String, ViralVideo>(currentSuccess.videos.size + 60)
+                currentSuccess.videos.forEach { accumulated[it.videoId] = it }
+                fetchOutlierMatchesInto(
+                    accumulated = accumulated,
+                    region = region,
+                    category = category,
+                    duration = duration,
+                    maxCalls = maxCalls,
+                )
+                updateCanLoadMoreFromCurrent()
+            } finally {
+                _isLoadingMore.value = false
+            }
+        }
+    }
+
     fun refreshTrending() {
         if (!repository.isYouTubeApiConfigured) {
             _rawTrendingState.value = TrendingUiState.MissingApiKey
@@ -415,35 +748,72 @@ class ViralLensViewModel(application: Application) : AndroidViewModel(applicatio
         }
         feedJob?.cancel()
         loadMoreJob?.cancel()
+        filterSearchJob?.cancel()
         _isLoadingMore.value = false
         _loadMoreNotice.value = null
-        feedCursor = ViralFeedCursor()
+        val isCustomNiche = NicheCategory.isCustomNiche(_selectedCategoryId.value)
+        feedCursor = ViralFeedCursor(
+            trendingExhausted = isCustomNiche,
+            searchWindowIndex = if (isCustomNiche) 1 else 0,
+        )
+        outlierQuerySlot = 0
         _canLoadMore.value = true
 
         val region = _selectedRegion.value
         val category = _selectedCategoryId.value
         val duration = _selectedDurationFilter.value
+        val activeChannel = _matchedChannelProfile.value
 
         feedJob = viewModelScope.launch {
             _rawTrendingState.value = TrendingUiState.Loading
             val accumulated = linkedMapOf<String, ViralVideo>()
 
-            // Step 1: Fast trending page (chart=mostPopular)
-            val firstResult = repository.fetchViralFeedPage(
-                regionCode = region,
-                categoryId = category,
-                durationFilter = duration,
-                cursor = feedCursor,
-                forceSearch = false,
-            )
+            // Route to channel-matched virals when the user linked their channel
+            val firstResult = if (activeChannel != null) {
+                repository.fetchChannelMatchedVirals(
+                    profile = activeChannel,
+                    regionCode = region,
+                    durationFilter = duration,
+                )
+            } else {
+                repository.fetchViralFeedPage(
+                    regionCode = region,
+                    categoryId = category,
+                    durationFilter = duration,
+                    cursor = feedCursor,
+                    forceSearch = false,
+                )
+            }
 
             firstResult.fold(
                 onSuccess = { page ->
                     feedCursor = page.nextCursor
-                    _canLoadMore.value = page.nextCursor.hasMore
                     page.warningMessage?.let { _loadMoreNotice.value = it }
-                    page.videos.forEach { accumulated.putIfAbsent(it.videoId, it) }
+                    page.videos.forEach { video ->
+                        accumulated.putIfAbsent(video.videoId, video)
+                    }
                     _rawTrendingState.value = TrendingUiState.Success(accumulated.values.toList())
+                    if (
+                        isTightFilterActive() &&
+                        !feedCursor.searchQuotaHit &&
+                        accumulated.values.count(::matchesActiveFilters) < MIN_FILTER_MATCHES
+                    ) {
+                        _isLoadingMore.value = true
+                        try {
+                            fetchOutlierMatchesInto(
+                                accumulated = accumulated,
+                                region = region,
+                                category = category,
+                                duration = duration,
+                                maxCalls = 2,
+                            )
+                        } finally {
+                            _isLoadingMore.value = false
+                        }
+                    }
+                    val matchCount = accumulated.values.count(::matchesActiveFilters)
+                    val hasMoreSource = isTightFilterActive() || feedCursor.hasMore
+                    _canLoadMore.value = hasMoreSource && !feedCursor.searchQuotaHit && matchCount < MAX_FEED_VIDEOS
                 },
                 onFailure = { error ->
                     val errMsg = error.localizedMessage.orEmpty()
@@ -467,10 +837,14 @@ class ViralLensViewModel(application: Application) : AndroidViewModel(applicatio
                     fallbackSearch.fold(
                         onSuccess = { page ->
                             feedCursor = page.nextCursor
-                            _canLoadMore.value = page.nextCursor.hasMore
                             page.warningMessage?.let { _loadMoreNotice.value = it }
-                            page.videos.forEach { accumulated.putIfAbsent(it.videoId, it) }
+                            page.videos.forEach { video ->
+                                accumulated.putIfAbsent(video.videoId, video)
+                            }
                             _rawTrendingState.value = TrendingUiState.Success(accumulated.values.toList())
+                            val matchCount = accumulated.values.count(::matchesActiveFilters)
+                            val hasMoreSource = isTightFilterActive() || feedCursor.hasMore
+                            _canLoadMore.value = hasMoreSource && !feedCursor.searchQuotaHit && matchCount < MAX_FEED_VIDEOS
                         },
                         onFailure = {
                             _rawTrendingState.value = TrendingUiState.Error(
@@ -482,39 +856,22 @@ class ViralLensViewModel(application: Application) : AndroidViewModel(applicatio
                 }
             )
 
-            // Only paginate cheap chart=mostPopular automatically; save expensive search.list (100 units) for user taps
-            if (
-                accumulated.values.count(::matchesActiveFilters) < 8 &&
-                !feedCursor.trendingExhausted &&
-                feedCursor.hasMore &&
-                !feedCursor.searchQuotaHit
-            ) {
-                _isLoadingMore.value = true
-                val nextPage = repository.fetchViralFeedPage(
-                    regionCode = region,
-                    categoryId = category,
-                    durationFilter = duration,
-                    cursor = feedCursor,
-                    forceSearch = false,
-                ).getOrNull()
-                if (nextPage != null) {
-                    feedCursor = nextPage.nextCursor
-                    _canLoadMore.value = nextPage.nextCursor.hasMore
-                    nextPage.warningMessage?.let { _loadMoreNotice.value = it }
-                    nextPage.videos.forEach { video -> accumulated.putIfAbsent(video.videoId, video) }
-                    _rawTrendingState.value = TrendingUiState.Success(accumulated.values.toList())
-                }
-            }
             _isLoadingMore.value = false
         }
     }
 
     fun loadMoreTrending() {
         if (!repository.isYouTubeApiConfigured) return
-        if (_isLoadingMore.value || feedJob?.isActive == true) return
-        if (!feedCursor.hasMore) return
+        if (_isLoadingMore.value || feedJob?.isActive == true || filterSearchJob?.isActive == true) return
+        if (feedCursor.searchQuotaHit) return
+        val tightMode = isTightFilterActive()
+        if (!tightMode && !feedCursor.hasMore) return
 
         val currentSuccess = _rawTrendingState.value as? TrendingUiState.Success ?: return
+        if (currentSuccess.videos.count(::matchesActiveFilters) >= MAX_FEED_VIDEOS) {
+            _canLoadMore.value = false
+            return
+        }
         val region = _selectedRegion.value
         val category = _selectedCategoryId.value
         val duration = _selectedDurationFilter.value
@@ -522,47 +879,72 @@ class ViralLensViewModel(application: Application) : AndroidViewModel(applicatio
         loadMoreJob = viewModelScope.launch {
             _isLoadingMore.value = true
             _loadMoreNotice.value = null
-            val accumulated = LinkedHashMap<String, ViralVideo>(currentSuccess.videos.size + 60)
-            currentSuccess.videos.forEach { accumulated[it.videoId] = it }
+            try {
+                val accumulated = LinkedHashMap<String, ViralVideo>(currentSuccess.videos.size + 40)
+                currentSuccess.videos.forEach { accumulated[it.videoId] = it }
 
-            val initialMatchCount = accumulated.values.count(::matchesActiveFilters)
-            var attempts = 0
-            val maxAttempts = 3
-
-            while (
-                attempts < maxAttempts &&
-                feedCursor.hasMore &&
-                !feedCursor.searchQuotaHit &&
-                (accumulated.values.count(::matchesActiveFilters) - initialMatchCount) < 5
-            ) {
-                attempts++
-                val pageResult = repository.fetchViralFeedPage(
-                    regionCode = region,
-                    categoryId = category,
-                    durationFilter = duration,
-                    cursor = feedCursor,
-                    forceSearch = feedCursor.trendingExhausted,
-                )
-                val page = pageResult.getOrElse { err ->
-                    _loadMoreNotice.value = err.localizedMessage ?: "Falha temporária ao carregar mais vídeos."
-                    break
+                val pageResult = if (tightMode) {
+                    val slot = outlierQuerySlot++
+                    repository.fetchOutlierSearchBatch(
+                        regionCode = region,
+                        categoryId = category,
+                        durationFilter = duration,
+                        querySlot = slot,
+                        windowIndex = outlierWindowForSlot(slot),
+                    )
+                } else {
+                    repository.fetchViralFeedPage(
+                        regionCode = region,
+                        categoryId = category,
+                        durationFilter = duration,
+                        cursor = feedCursor,
+                        forceSearch = feedCursor.trendingExhausted,
+                    )
                 }
-                feedCursor = page.nextCursor
-                _canLoadMore.value = page.nextCursor.hasMore
-                page.warningMessage?.let { _loadMoreNotice.value = it }
-
-                var added = 0
-                page.videos.forEach { video ->
-                    if (accumulated.putIfAbsent(video.videoId, video) == null) {
-                        added++
+                pageResult.fold(
+                    onSuccess = { page ->
+                        if (tightMode) {
+                            if (page.nextCursor.searchQuotaHit) {
+                                feedCursor = feedCursor.copy(searchQuotaHit = true, hasMore = false)
+                            }
+                        } else {
+                            feedCursor = page.nextCursor
+                        }
+                        page.warningMessage?.let { _loadMoreNotice.value = it }
+                        var added = 0
+                        page.videos.forEach { video ->
+                            if (accumulated.putIfAbsent(video.videoId, video) == null) {
+                                added++
+                            }
+                        }
+                        if (added > 0) {
+                            _rawTrendingState.value = TrendingUiState.Success(accumulated.values.toList())
+                        }
+                        val matchCount = accumulated.values.count(::matchesActiveFilters)
+                        val hasMoreSource = tightMode || feedCursor.hasMore
+                        _canLoadMore.value = hasMoreSource && !feedCursor.searchQuotaHit && matchCount < MAX_FEED_VIDEOS
+                    },
+                    onFailure = { err ->
+                        val errMsg = err.localizedMessage.orEmpty()
+                        val isQuotaErr = errMsg.contains("403") || errMsg.contains("429") ||
+                            errMsg.contains("Cota", ignoreCase = true) ||
+                            errMsg.contains("quota", ignoreCase = true)
+                        if (isQuotaErr) {
+                            feedCursor = feedCursor.copy(searchQuotaHit = true, hasMore = false)
+                            _canLoadMore.value = false
+                        }
+                        _loadMoreNotice.value = errMsg.ifBlank { "Falha temporária ao carregar mais vídeos." }
                     }
-                }
-                if (added > 0) {
-                    _rawTrendingState.value = TrendingUiState.Success(accumulated.values.toList())
-                }
+                )
+            } finally {
+                _isLoadingMore.value = false
             }
-            _isLoadingMore.value = false
         }
+    }
+
+    companion object {
+        const val MAX_FEED_VIDEOS = 50
+        private const val MIN_FILTER_MATCHES = 5
     }
 
     fun updateUrlInput(value: String) {
@@ -661,6 +1043,8 @@ class ViralLensViewModel(application: Application) : AndroidViewModel(applicatio
         _coverStudioState.value = CoverStudioUiState.Idle
         _coverHeadlineInput.value = ""
         _productionProjectState.value = ProductionProjectUiState.Idle
+        _prePublishAuditState.value = PrePublishAuditUiState.Idle
+        _publishKitState.value = PublishKitUiState.Idle
         _pendingNavigateToDetail.value = true
 
         viewModelScope.launch {
@@ -713,6 +1097,8 @@ class ViralLensViewModel(application: Application) : AndroidViewModel(applicatio
         _coverStudioState.value = CoverStudioUiState.Idle
         _coverHeadlineInput.value = ""
         _productionProjectState.value = ProductionProjectUiState.Idle
+        _prePublishAuditState.value = PrePublishAuditUiState.Idle
+        _publishKitState.value = PublishKitUiState.Idle
         _analysisState.value = AnalysisUiState.Success(item.video, item.analysis)
         _pendingNavigateToDetail.value = true
     }
@@ -1067,6 +1453,15 @@ class ViralLensViewModel(application: Application) : AndroidViewModel(applicatio
                 characterDescription = _characterDescription.value,
                 angleOverride = _anglePivotInput.value,
                 headlineOverride = _ctrTitleInput.value.ifBlank { _coverHeadlineInput.value },
+                onStageUpdate = { stage ->
+                    _productionProjectState.update { state ->
+                        if (state is ProductionProjectUiState.Loading) {
+                            state.copy(stageMessage = stage)
+                        } else {
+                            state
+                        }
+                    }
+                },
                 onProgressChars = { chars ->
                     _productionProjectState.update { state ->
                         if (state is ProductionProjectUiState.Loading) {
@@ -1094,6 +1489,703 @@ class ViralLensViewModel(application: Application) : AndroidViewModel(applicatio
                     )
                 }
             )
+        }
+    }
+
+    fun runPrePublishAudit(
+        myTitle: String,
+        myChanges: String,
+        myHook15s: String,
+        myCoverIdea: String,
+        plannedDuration: String,
+    ) {
+        val current = _analysisState.value as? AnalysisUiState.Success ?: return
+        if (_prePublishAuditState.value is PrePublishAuditUiState.Loading) return
+        viewModelScope.launch {
+            _prePublishAuditState.value = PrePublishAuditUiState.Loading
+            val result = repository.runAndSavePrePublishAudit(
+                video = current.video,
+                analysis = current.analysis,
+                myTitle = myTitle,
+                myChanges = myChanges,
+                myHook15s = myHook15s,
+                myCoverIdea = myCoverIdea,
+                plannedDuration = plannedDuration,
+            )
+            result.fold(
+                onSuccess = { updatedAnalysis ->
+                    _analysisState.update { state ->
+                        if (state is AnalysisUiState.Success && state.video.videoId == current.video.videoId) {
+                            AnalysisUiState.Success(current.video, updatedAnalysis)
+                        } else {
+                            state
+                        }
+                    }
+                    _prePublishAuditState.value = PrePublishAuditUiState.Idle
+                },
+                onFailure = { error ->
+                    _prePublishAuditState.value = PrePublishAuditUiState.Error(
+                        error.localizedMessage ?: "Não foi possível avaliar seu novo vídeo."
+                    )
+                }
+            )
+        }
+    }
+
+    fun pickUploadedVideoUri(uri: Uri?) {
+        if (uri == null) return
+        runCatching {
+            getApplication<Application>().contentResolver.takePersistableUriPermission(
+                uri,
+                Intent.FLAG_GRANT_READ_URI_PERMISSION,
+            )
+        }
+        viewModelScope.launch {
+            _vlcCapturedFrames.value = emptyList()
+            _uploadedVideoAuditState.value = UploadedVideoAuditUiState.ReadingMetadata
+            val result = uploadedVideoAnalyzer.extractMetadata(getApplication(), uri)
+            result.fold(
+                onSuccess = { meta ->
+                    _uploadedVideoMetadata.value = meta
+                    _uploadedVideoAuditState.value = UploadedVideoAuditUiState.Idle
+                },
+                onFailure = { error ->
+                    _uploadedVideoMetadata.value = null
+                    _uploadedVideoAuditState.value = UploadedVideoAuditUiState.Error(
+                        error.localizedMessage ?: "Não foi possível ler o vídeo selecionado."
+                    )
+                }
+            )
+        }
+    }
+
+    fun saveVlcCapturedFrames(
+        frames: List<Pair<Long, Bitmap>>,
+        detectedDurationMs: Long,
+        preview: Bitmap?,
+    ) {
+        if (frames.isEmpty()) return
+        val existing = if (frames.size == 1) {
+            (_vlcCapturedFrames.value + frames).sortedBy { it.first }.takeLast(12)
+        } else {
+            frames.sortedBy { it.first }.take(12)
+        }
+        _vlcCapturedFrames.value = existing
+        _uploadedVideoMetadata.update { current ->
+            current?.copy(
+                durationMs = if (detectedDurationMs > current.durationMs) detectedDurationMs else current.durationMs,
+                previewThumbnail = preview ?: current.previewThumbnail,
+                metadataDecoded = true,
+                decodedByVlc = true,
+            )
+        }
+        if (_uploadedVideoAuditState.value is UploadedVideoAuditUiState.Error) {
+            _uploadedVideoAuditState.value = UploadedVideoAuditUiState.Idle
+        }
+    }
+
+    fun clearUploadedVideo() {
+        _uploadedVideoMetadata.value = null
+        _vlcCapturedFrames.value = emptyList()
+        _uploadedVideoAuditState.value = UploadedVideoAuditUiState.Idle
+    }
+
+    fun analyzeUploadedVideo(
+        plannedTitle: String,
+        targetNiche: String,
+        compareWithActiveReference: Boolean,
+        spokenTranscript: String = "",
+        usedChannelsRaw: String = "",
+        forceRefresh: Boolean = false,
+    ) {
+        val meta = _uploadedVideoMetadata.value ?: return
+        val currentState = _uploadedVideoAuditState.value
+        if (currentState is UploadedVideoAuditUiState.Analyzing || currentState is UploadedVideoAuditUiState.ReadingMetadata) {
+            return
+        }
+        val activeSuccess = if (compareWithActiveReference) {
+            _analysisState.value as? AnalysisUiState.Success
+        } else {
+            null
+        }
+        val vlcFrames = _vlcCapturedFrames.value
+        val cacheKey = listOf(
+            meta.displayName,
+            meta.fileSizeBytes.toString(),
+            meta.durationMs.toString(),
+            plannedTitle.trim().lowercase(),
+            targetNiche.trim().lowercase(),
+            activeSuccess?.video?.videoId.orEmpty(),
+            spokenTranscript.trim().hashCode().toString(),
+            usedChannelsRaw.trim().lowercase(),
+            vlcFrames.size.toString(),
+        ).joinToString("|")
+
+        if (!forceRefresh) {
+            val cached = uploadedVideoAuditCache[cacheKey]
+            if (cached != null) {
+                _uploadedVideoAuditState.value = UploadedVideoAuditUiState.Success(
+                    cached.copy(fromCache = true)
+                )
+                return
+            }
+        }
+
+        viewModelScope.launch {
+            _uploadedVideoAuditState.value = UploadedVideoAuditUiState.Analyzing(
+                "Preparando análise do vídeo..."
+            )
+            val result = uploadedVideoAnalyzer.analyzeUploadedVideo(
+                context = getApplication(),
+                metadata = meta,
+                plannedTitle = plannedTitle,
+                targetNiche = targetNiche,
+                referenceVideo = activeSuccess?.video,
+                referenceAnalysis = activeSuccess?.analysis,
+                spokenTranscript = spokenTranscript,
+                usedChannelsRaw = usedChannelsRaw,
+                preCapturedVlcFrames = vlcFrames,
+                onStageChange = { stage ->
+                    _uploadedVideoAuditState.value = UploadedVideoAuditUiState.Analyzing(stage)
+                },
+            )
+            result.fold(
+                onSuccess = { report ->
+                    uploadedVideoAuditCache[cacheKey] = report.copy(fromCache = false)
+                    _uploadedVideoAuditState.value = UploadedVideoAuditUiState.Success(
+                        report.copy(fromCache = false)
+                    )
+                },
+                onFailure = { error ->
+                    _uploadedVideoAuditState.value = UploadedVideoAuditUiState.Error(
+                        error.localizedMessage ?: "Não foi possível analisar o vídeo enviado."
+                    )
+                }
+            )
+        }
+    }
+
+    fun pickThumbnailAuditUri(uri: Uri?) {
+        if (uri == null) return
+        runCatching {
+            getApplication<Application>().contentResolver.takePersistableUriPermission(
+                uri,
+                Intent.FLAG_GRANT_READ_URI_PERMISSION,
+            )
+        }
+        viewModelScope.launch {
+            _thumbnailAuditState.value = ThumbnailAuditUiState.ReadingImage
+            val result = thumbnailAuditAnalyzer.extractMetadata(getApplication(), uri)
+            result.fold(
+                onSuccess = { meta ->
+                    _uploadedThumbnailMetadata.value = meta
+                    _thumbnailAuditState.value = ThumbnailAuditUiState.Idle
+                },
+                onFailure = { error ->
+                    _uploadedThumbnailMetadata.value = null
+                    _thumbnailAuditState.value = ThumbnailAuditUiState.Error(
+                        error.localizedMessage ?: "Não foi possível ler esta imagem de capa."
+                    )
+                }
+            )
+        }
+    }
+
+    fun clearThumbnailAudit() {
+        _uploadedThumbnailMetadata.value = null
+        _thumbnailAuditState.value = ThumbnailAuditUiState.Idle
+    }
+
+    fun analyzeUploadedThumbnail(
+        videoTitle: String,
+        targetNiche: String,
+        compareWithActiveReference: Boolean,
+    ) {
+        val meta = _uploadedThumbnailMetadata.value ?: return
+        val current = _thumbnailAuditState.value
+        if (current is ThumbnailAuditUiState.Analyzing || current is ThumbnailAuditUiState.ReadingImage) return
+
+        val activeSuccess = if (compareWithActiveReference) {
+            _analysisState.value as? AnalysisUiState.Success
+        } else {
+            null
+        }
+
+        viewModelScope.launch {
+            _thumbnailAuditState.value = ThumbnailAuditUiState.Analyzing
+            val result = thumbnailAuditAnalyzer.evaluateThumbnail(
+                metadata = meta,
+                videoTitle = videoTitle,
+                targetNiche = targetNiche,
+                referenceVideo = activeSuccess?.video,
+            )
+            result.fold(
+                onSuccess = { report ->
+                    _thumbnailAuditState.value = ThumbnailAuditUiState.Success(report)
+                },
+                onFailure = { error ->
+                    _thumbnailAuditState.value = ThumbnailAuditUiState.Error(
+                        error.localizedMessage ?: "Não foi possível analisar esta capa."
+                    )
+                }
+            )
+        }
+    }
+
+    fun saveChannelBrandKit(kit: ChannelBrandKit) {
+        channelBrandStore.save(kit)
+        _channelBrandKit.value = kit.copy(updatedAtMillis = System.currentTimeMillis())
+    }
+
+    fun pickStudioScreenshots(uris: List<Uri>) {
+        if (uris.isEmpty()) return
+        uris.forEach { uri ->
+            runCatching {
+                getApplication<Application>().contentResolver.takePersistableUriPermission(
+                    uri,
+                    Intent.FLAG_GRANT_READ_URI_PERMISSION,
+                )
+            }
+        }
+        viewModelScope.launch {
+            _studioAuditState.value = StudioAuditUiState.ReadingImages
+            val bitmaps = studioScreenshotAnalyzer.decodeScreenshots(getApplication(), uris)
+            if (bitmaps.isEmpty()) {
+                _studioAuditState.value = StudioAuditUiState.Error(
+                    "Não foi possível abrir os prints selecionados."
+                )
+            } else {
+                _studioScreenshots.value = bitmaps
+                _studioAuditState.value = StudioAuditUiState.Idle
+            }
+        }
+    }
+
+    fun clearStudioScreenshots() {
+        _studioScreenshots.value = emptyList()
+        _studioAuditState.value = StudioAuditUiState.Idle
+    }
+
+    fun analyzeStudioScreenshots(contextHint: String) {
+        val list = _studioScreenshots.value
+        if (list.isEmpty()) return
+        if (_studioAuditState.value is StudioAuditUiState.Analyzing) return
+        viewModelScope.launch {
+            _studioAuditState.value = StudioAuditUiState.Analyzing
+            val result = studioScreenshotAnalyzer.analyzeScreenshots(list, contextHint.trim())
+            result.fold(
+                onSuccess = { report -> _studioAuditState.value = StudioAuditUiState.Success(report) },
+                onFailure = { error ->
+                    _studioAuditState.value = StudioAuditUiState.Error(
+                        error.localizedMessage ?: "Não foi possível analisar os prints."
+                    )
+                }
+            )
+        }
+    }
+
+    fun pickAbThumbnail(isSlotA: Boolean, uri: Uri?) {
+        if (uri == null) return
+        runCatching {
+            getApplication<Application>().contentResolver.takePersistableUriPermission(
+                uri,
+                Intent.FLAG_GRANT_READ_URI_PERMISSION,
+            )
+        }
+        viewModelScope.launch {
+            _abTestState.value = ThumbnailAbTestUiState.LoadingImage
+            val result = thumbnailAuditAnalyzer.extractMetadata(getApplication(), uri)
+            result.fold(
+                onSuccess = { meta ->
+                    val bmp = meta.previewBitmap
+                    if (bmp != null) {
+                        val slot = AbThumbnailSlot(
+                            uriString = meta.uriString,
+                            displayName = meta.displayName,
+                            bitmap = bmp,
+                        )
+                        if (isSlotA) _abSlotA.value = slot else _abSlotB.value = slot
+                        _abTestState.value = ThumbnailAbTestUiState.Idle
+                    } else {
+                        _abTestState.value = ThumbnailAbTestUiState.Error("Imagem inválida para comparação.")
+                    }
+                },
+                onFailure = { error ->
+                    _abTestState.value = ThumbnailAbTestUiState.Error(
+                        error.localizedMessage ?: "Não foi possível ler a imagem."
+                    )
+                }
+            )
+        }
+    }
+
+    fun clearAbTest() {
+        _abSlotA.value = null
+        _abSlotB.value = null
+        _abTestState.value = ThumbnailAbTestUiState.Idle
+    }
+
+    fun runThumbnailAbTest(titleA: String, titleB: String, nicheHint: String) {
+        val a = _abSlotA.value ?: return
+        val b = _abSlotB.value ?: return
+        if (_abTestState.value is ThumbnailAbTestUiState.Comparing) return
+        viewModelScope.launch {
+            _abTestState.value = ThumbnailAbTestUiState.Comparing
+            val result = thumbnailAbTestAnalyzer.compareOptions(
+                slotA = a,
+                titleA = titleA,
+                slotB = b,
+                titleB = titleB,
+                nicheHint = nicheHint.ifBlank { _channelBrandKit.value.niche },
+            )
+            result.fold(
+                onSuccess = { report -> _abTestState.value = ThumbnailAbTestUiState.Success(report) },
+                onFailure = { error ->
+                    _abTestState.value = ThumbnailAbTestUiState.Error(
+                        error.localizedMessage ?: "Não foi possível comparar as duas capas."
+                    )
+                }
+            )
+        }
+    }
+
+    fun generatePublishKit(sourceChannelsRaw: String = "") {
+        val current = _analysisState.value as? AnalysisUiState.Success ?: return
+        if (_publishKitState.value is PublishKitUiState.Loading) return
+        viewModelScope.launch {
+            _publishKitState.value = PublishKitUiState.Loading
+            val result = repository.generateAndSavePublishKit(
+                video = current.video,
+                analysis = current.analysis,
+                brandKit = _channelBrandKit.value,
+                sourceChannelsRaw = sourceChannelsRaw,
+            )
+            result.fold(
+                onSuccess = { updatedAnalysis ->
+                    _analysisState.update { state ->
+                        if (state is AnalysisUiState.Success && state.video.videoId == current.video.videoId) {
+                            AnalysisUiState.Success(current.video, updatedAnalysis)
+                        } else {
+                            state
+                        }
+                    }
+                    _publishKitState.value = PublishKitUiState.Idle
+                },
+                onFailure = { error ->
+                    _publishKitState.value = PublishKitUiState.Error(
+                        error.localizedMessage ?: "Não foi possível gerar o Kit de Publicação."
+                    )
+                }
+            )
+        }
+    }
+
+    fun updateMyChannelInput(value: String) {
+        _myChannelInput.value = value
+        if (_channelMatchState.value is ChannelMatchUiState.Error) {
+            _channelMatchState.value = ChannelMatchUiState.Idle
+        }
+    }
+
+    fun linkMyChannel(rawInput: String = _myChannelInput.value) {
+        val cleaned = rawInput.trim()
+        if (cleaned.isBlank()) {
+            _channelMatchState.value = ChannelMatchUiState.Error("Cole o @handle, nome ou link do seu canal.")
+            return
+        }
+        if (_channelMatchState.value is ChannelMatchUiState.Loading) return
+        viewModelScope.launch {
+            _channelMatchState.value = ChannelMatchUiState.Loading("Lendo dados reais do seu canal…")
+            val result = repository.analyzeAndMatchChannel(
+                rawInput = cleaned,
+                onStage = { stage ->
+                    _channelMatchState.value = ChannelMatchUiState.Loading(stage)
+                },
+            )
+            result.fold(
+                onSuccess = { profile ->
+                    channelProfileStore.save(profile)
+                    _matchedChannelProfile.value = profile
+                    _myChannelInput.value = profile.inputRaw
+                    _selectedCategoryId.value = profile.primaryCategoryId
+                    _channelMatchState.value = ChannelMatchUiState.Idle
+                    refreshTrending()
+                },
+                onFailure = { err ->
+                    _channelMatchState.value = ChannelMatchUiState.Error(
+                        err.localizedMessage ?: "Não foi possível analisar o canal informado."
+                    )
+                }
+            )
+        }
+    }
+
+    fun clearMatchedChannel() {
+        channelProfileStore.save(null)
+        _matchedChannelProfile.value = null
+        _channelMatchState.value = ChannelMatchUiState.Idle
+        _selectedCategoryId.value = "0"
+        if (repository.isYouTubeApiConfigured) refreshTrending()
+    }
+
+    fun updateChannelDiagnosticInput(value: String) {
+        _channelDiagnosticInput.value = value
+        if (_channelDiagnosticState.value is ChannelDiagnosticUiState.Error) {
+            _channelDiagnosticState.value = ChannelDiagnosticUiState.Idle
+        }
+    }
+
+    fun runChannelDiagnostic(rawInput: String = _channelDiagnosticInput.value) {
+        val clean = rawInput.trim()
+        if (clean.isBlank()) {
+            _channelDiagnosticState.value = ChannelDiagnosticUiState.Error(
+                "Cole o link de um vídeo postado, @handle ou link do seu canal."
+            )
+            return
+        }
+        if (_channelDiagnosticState.value is ChannelDiagnosticUiState.Loading) return
+        _channelDiagnosticInput.value = clean
+        viewModelScope.launch {
+            _channelDiagnosticState.value = ChannelDiagnosticUiState.Loading(
+                "Conectando ao canal..."
+            )
+            val result = repository.diagnoseChannel(
+                rawInput = clean,
+                onStageChange = { stage ->
+                    _channelDiagnosticState.value = ChannelDiagnosticUiState.Loading(stage)
+                },
+            )
+            result.fold(
+                onSuccess = { report ->
+                    _channelDiagnosticState.value = ChannelDiagnosticUiState.Success(report)
+                },
+                onFailure = { error ->
+                    _channelDiagnosticState.value = ChannelDiagnosticUiState.Error(
+                        error.localizedMessage ?: "Não foi possível diagnosticar este canal."
+                    )
+                }
+            )
+        }
+    }
+
+    fun updateShortsClipUrlInput(value: String) {
+        _shortsClipUrlInput.value = value
+        if (_shortsClipState.value is ShortsClipUiState.Error) {
+            _shortsClipState.value = ShortsClipUiState.Idle
+        }
+    }
+
+    fun generateShortsClips(
+        rawUrl: String,
+        optionalTranscript: String = "",
+        desiredCount: Int = 4,
+    ) {
+        val clean = rawUrl.trim()
+        if (clean.isBlank()) {
+            _shortsClipState.value = ShortsClipUiState.Error("Cole o link do vídeo do YouTube.")
+            return
+        }
+        if (_shortsClipState.value is ShortsClipUiState.Loading) return
+        _shortsClipUrlInput.value = clean
+        val cacheKey = "${clean.lowercase()}|${optionalTranscript.trim().hashCode()}|$desiredCount"
+        shortsClipCache[cacheKey]?.let { cached ->
+            _shortsClipState.value = ShortsClipUiState.Success(cached.copy(fromCache = true))
+            return
+        }
+        viewModelScope.launch {
+            _shortsClipState.value = ShortsClipUiState.Loading("Preparando análise para Shorts...")
+            val result = repository.suggestShortsClipsForUrl(
+                rawUrl = clean,
+                optionalTranscript = optionalTranscript,
+                desiredCount = desiredCount,
+                onStageChange = { stage ->
+                    _shortsClipState.value = ShortsClipUiState.Loading(stage)
+                },
+            )
+            result.fold(
+                onSuccess = { report ->
+                    shortsClipCache[cacheKey] = report.copy(fromCache = false)
+                    _shortsClipState.value = ShortsClipUiState.Success(report.copy(fromCache = false))
+                },
+                onFailure = { error ->
+                    _shortsClipState.value = ShortsClipUiState.Error(
+                        error.localizedMessage ?: "Não foi possível gerar cortes para Shorts."
+                    )
+                }
+            )
+        }
+    }
+
+    fun updateApiKeyInput(value: String) {
+        _apiKeyInput.value = value
+        if (_apiKeyUiState.value is ApiKeyUiState.Error || _apiKeyUiState.value is ApiKeyUiState.Success) {
+            _apiKeyUiState.value = ApiKeyUiState.Idle
+        }
+    }
+
+    fun resetApiKeyFeedback() {
+        if (_apiKeyUiState.value !is ApiKeyUiState.Testing) {
+            _apiKeyUiState.value = ApiKeyUiState.Idle
+        }
+    }
+
+    // Saved full searches (no API quota spent when reopening!)
+    fun saveCurrentExploreSearch(customLabel: String = "", note: String = "") {
+        val visible = (trendingUiState.value as? TrendingUiState.Success)?.videos.orEmpty()
+        if (visible.isEmpty()) return
+        val region = _selectedRegion.value
+        val category = _selectedCategoryId.value
+        val channel = _selectedChannelFilter.value
+        val duration = _selectedDurationFilter.value
+        val minViews = _selectedMinViewsFilter.value
+        val sort = _exploreSort.value
+        val temp = SavedSearchItem(
+            id = UUID.randomUUID().toString(),
+            label = customLabel.trim(),
+            regionCode = region,
+            categoryId = category,
+            channelFilter = channel,
+            durationFilter = duration,
+            minViewsFilter = minViews,
+            sortMode = sort,
+            videos = visible,
+            savedAtMillis = System.currentTimeMillis(),
+            note = note.trim(),
+        )
+        val finalItem = temp.copy(
+            label = customLabel.trim().ifBlank { temp.filterSummary }
+        )
+        viewModelScope.launch {
+            repository.saveSearchSnapshot(finalItem)
+        }
+    }
+
+    fun openSavedSearch(item: SavedSearchItem) {
+        feedJob?.cancel()
+        loadMoreJob?.cancel()
+        filterSearchJob?.cancel()
+        _isLoadingMore.value = false
+        _loadMoreNotice.value = "Pesquisa salva aberta (${item.videos.size} vídeos, sem gastar cota da API)."
+        _selectedRegion.value = item.regionCode
+        _selectedCategoryId.value = item.categoryId
+        _selectedChannelFilter.value = item.channelFilter
+        _selectedDurationFilter.value = item.durationFilter
+        _selectedMinViewsFilter.value = item.minViewsFilter
+        _exploreSort.value = item.sortMode
+        _rawTrendingState.value = TrendingUiState.Success(item.videos)
+        _canLoadMore.value = item.videos.size < MAX_FEED_VIDEOS
+        _pendingNavigateToExplore.value = true
+    }
+
+    fun consumePendingNavigateToExplore() {
+        _pendingNavigateToExplore.value = false
+    }
+
+    fun deleteSavedSearch(id: String) {
+        viewModelScope.launch {
+            repository.deleteSavedSearch(id)
+        }
+    }
+
+    // Multi-AI Provider manager actions
+    fun loadAiProviderConfig(providerId: AiProviderId): AiProviderConfig =
+        aiProviderStore.loadConfig(providerId)
+
+    fun saveAndActivateAiProvider(config: AiProviderConfig) {
+        aiProviderStore.saveConfig(config, makeActive = true)
+        AiProviderRuntime.activeConfig = config
+        _activeAiConfig.value = config
+        _configuredAiProviders.value = aiProviderStore.loadConfiguredProviderIds()
+        _aiActionState.value = AiProviderActionState.Success(
+            "Ativado: ${config.providerId.displayName} (${config.model.ifBlank { "padrão" }})"
+        )
+    }
+
+    fun testAiProvider(config: AiProviderConfig) {
+        if (_aiActionState.value is AiProviderActionState.Testing) return
+        viewModelScope.launch {
+            _aiActionState.value = AiProviderActionState.Testing
+            val res = AiProviderRuntime.client.testConnection(config)
+            res.fold(
+                onSuccess = { msg ->
+                    aiProviderStore.saveConfig(config, makeActive = false)
+                    _configuredAiProviders.value = aiProviderStore.loadConfiguredProviderIds()
+                    _aiActionState.value = AiProviderActionState.Success(msg)
+                },
+                onFailure = { err ->
+                    _aiActionState.value = AiProviderActionState.Error(
+                        err.localizedMessage ?: "Falha ao testar conexão com a IA."
+                    )
+                }
+            )
+        }
+    }
+
+    fun fetchAiModels(config: AiProviderConfig) {
+        if (_aiModelsState.value is AiModelsUiState.Loading) return
+        viewModelScope.launch {
+            _aiModelsState.value = AiModelsUiState.Loading
+            val res = AiProviderRuntime.client.listModels(config)
+            res.fold(
+                onSuccess = { list ->
+                    _aiModelsState.value = AiModelsUiState.Loaded(list)
+                },
+                onFailure = { err ->
+                    _aiModelsState.value = AiModelsUiState.Error(
+                        err.localizedMessage ?: "Não foi possível listar modelos desse provedor."
+                    )
+                }
+            )
+        }
+    }
+
+    fun resetAiProviderFeedback() {
+        if (_aiActionState.value !is AiProviderActionState.Testing) {
+            _aiActionState.value = AiProviderActionState.Idle
+        }
+    }
+
+    fun resetAiModelsState() {
+        _aiModelsState.value = AiModelsUiState.Idle
+    }
+
+    fun testAndSaveYouTubeApiKey() {
+        val candidate = _apiKeyInput.value.trim()
+        if (candidate.isBlank()) {
+            _apiKeyUiState.value = ApiKeyUiState.Error("Cole uma chave válida do YouTube Data API v3.")
+            return
+        }
+        if (_apiKeyUiState.value is ApiKeyUiState.Testing) return
+        viewModelScope.launch {
+            _apiKeyUiState.value = ApiKeyUiState.Testing
+            val testResult = youTubeRepository.testApiKey(candidate)
+            testResult.fold(
+                onSuccess = {
+                    apiKeyStore.saveCustomKey(candidate)
+                    youTubeRepository.clearCaches()
+                    _isUsingCustomKey.value = true
+                    _apiKeyUiState.value = ApiKeyUiState.Success("Chave validada e salva! Atualizando vídeos…")
+                    refreshTrending()
+                },
+                onFailure = { err ->
+                    _apiKeyUiState.value = ApiKeyUiState.Error(
+                        err.localizedMessage ?: "Não foi possível validar essa chave."
+                    )
+                }
+            )
+        }
+    }
+
+    fun restoreDefaultYouTubeApiKey() {
+        apiKeyStore.clearCustomKey()
+        youTubeRepository.clearCaches()
+        _apiKeyInput.value = ""
+        _isUsingCustomKey.value = false
+        _apiKeyUiState.value = ApiKeyUiState.Success("Voltou para a chave padrão do app.")
+        if (youTubeRepository.isDefaultKeyConfigured) {
+            refreshTrending()
+        } else {
+            _rawTrendingState.value = TrendingUiState.MissingApiKey
         }
     }
 }

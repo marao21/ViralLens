@@ -235,6 +235,75 @@ class DeepIntelligenceAnalyzer {
             }
         }
 
+    /**
+     * Builds concise 2–5 word core-topic YouTube search queries for 5 major markets
+     * (pt, en, es, fr, de) in one single fast call so we can detect whether the same
+     * idea/topic already exists in other countries—even under different angles.
+     */
+    suspend fun buildGlobalSearchQueries(
+        video: ViralVideo,
+        analysis: ViralAnalysis,
+    ): Map<String, String> = withContext(Dispatchers.IO) {
+        val fallback = video.title
+            .replace(Regex("#\\S+"), "")
+            .trim()
+            .split(Regex("\\s+"))
+            .take(5)
+            .joinToString(" ")
+        val defaultMap = mapOf(
+            "pt" to fallback,
+            "en" to fallback,
+            "es" to fallback,
+            "fr" to fallback,
+            "de" to fallback,
+        )
+        val prompt = """
+            Converta o TEMA CENTRAL (sem depender de título literal ou ângulo) deste vídeo em 1 busca curta de 2 a 5 palavras no YouTube para cada idioma abaixo.
+            Título: ${video.title}
+            Nicho: ${analysis.detectedNiche}
+            Responda APENAS JSON válido no formato:
+            {"pt":"...","en":"...","es":"...","fr":"...","de":"..."}
+        """.trimIndent()
+        try {
+            val raw = if (AiProviderRuntime.isExternalActive()) {
+                AiProviderRuntime.client.generateJson(
+                    systemInstruction = "Extraia o tema central em buscas curtas multilíngues (2 a 5 palavras) para o YouTube.",
+                    prompt = prompt,
+                    schemaHint = "{\"pt\":\"string\",\"en\":\"string\",\"es\":\"string\",\"fr\":\"string\",\"de\":\"string\"}",
+                    maxTokens = 300,
+                )
+            } else {
+                withTimeout(15_000L) {
+                    fastQueryModel.generateContent(prompt).text.orEmpty()
+                }
+            }
+            val cleaned = raw.trim()
+                .removePrefix("```json")
+                .removePrefix("```")
+                .removeSuffix("```")
+                .trim()
+            val start = cleaned.indexOf('{')
+            val end = cleaned.lastIndexOf('}')
+            if (start < 0 || end <= start) return@withContext defaultMap
+            val json = JSONObject(cleaned.substring(start, end + 1))
+            buildMap {
+                listOf("pt", "en", "es", "fr", "de").forEach { lang ->
+                    val q = json.optString(lang, "")
+                        .trim()
+                        .replace("\"", "")
+                        .replace("'", "")
+                        .take(60)
+                    put(lang, q.ifBlank { fallback })
+                }
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.w(TAG, "Global search query generation fallback used", e)
+            defaultMap
+        }
+    }
+
     suspend fun analyzeDeepIntelligence(
         video: ViralVideo,
         analysis: ViralAnalysis,
@@ -286,22 +355,32 @@ class DeepIntelligenceAnalyzer {
 
         return withContext(Dispatchers.IO) {
             try {
-                val jsonString = try {
-                    runWithFallback(primaryDeepIntelModel, fallbackDeepIntelModel) { model ->
-                        val buffer = StringBuilder()
-                        model.generateContentStream(prompt).collect { chunk ->
-                            val delta = chunk.text
-                            if (!delta.isNullOrEmpty()) {
-                                buffer.append(delta)
-                                onProgressChars(buffer.length)
+                val jsonString = if (AiProviderRuntime.isExternalActive()) {
+                    AiProviderRuntime.client.generateJson(
+                        systemInstruction = "Você é um analista forense do YouTube Brasil. Analise comentários reais, saturação brasileira e padrão do canal em PT-BR.",
+                        prompt = prompt,
+                        schemaHint = AiSchemaHints.DEEP_INTEL_JSON,
+                        maxTokens = 3072,
+                        onProgressChars = onProgressChars,
+                    )
+                } else {
+                    try {
+                        runWithFallback(primaryDeepIntelModel, fallbackDeepIntelModel) { model ->
+                            val buffer = StringBuilder()
+                            model.generateContentStream(prompt).collect { chunk ->
+                                val delta = chunk.text
+                                if (!delta.isNullOrEmpty()) {
+                                    buffer.append(delta)
+                                    onProgressChars(buffer.length)
+                                }
                             }
+                            buffer.toString()
                         }
-                        buffer.toString()
-                    }
-                } catch (streamError: UnknownException) {
-                    if (hasNonTransientCause(streamError)) throw streamError
-                    withTimeout(FALLBACK_TIMEOUT_MS) {
-                        fallbackDeepIntelModel.generateContent(prompt).text.orEmpty()
+                    } catch (streamError: UnknownException) {
+                        if (hasNonTransientCause(streamError)) throw streamError
+                        withTimeout(FALLBACK_TIMEOUT_MS) {
+                            fallbackDeepIntelModel.generateContent(prompt).text.orEmpty()
+                        }
                     }
                 }
 
@@ -382,12 +461,21 @@ class DeepIntelligenceAnalyzer {
 
         return withContext(Dispatchers.IO) {
             try {
-                val jsonString = runWithFallback(primaryCtrModel, fallbackCtrModel) { model ->
-                    val buffer = StringBuilder()
-                    model.generateContentStream(prompt).collect { chunk ->
-                        buffer.append(chunk.text.orEmpty())
+                val jsonString = if (AiProviderRuntime.isExternalActive()) {
+                    AiProviderRuntime.client.generateJson(
+                        systemInstruction = "Você é um especialista em CTR de títulos do YouTube Brasil. Avalie objetivamente o título em PT-BR.",
+                        prompt = prompt,
+                        schemaHint = AiSchemaHints.CTR_EVAL_JSON,
+                        maxTokens = 1024,
+                    )
+                } else {
+                    runWithFallback(primaryCtrModel, fallbackCtrModel) { model ->
+                        val buffer = StringBuilder()
+                        model.generateContentStream(prompt).collect { chunk ->
+                            buffer.append(chunk.text.orEmpty())
+                        }
+                        buffer.toString()
                     }
-                    buffer.toString()
                 }
                 if (jsonString.isBlank()) {
                     return@withContext Result.failure(IllegalStateException("Resposta vazia ao avaliar CTR."))

@@ -16,6 +16,8 @@ import androidx.compose.material.icons.outlined.Psychology
 import androidx.compose.material.icons.rounded.Bookmarks
 import androidx.compose.material.icons.rounded.Explore
 import androidx.compose.material.icons.rounded.Psychology
+import androidx.compose.material3.Badge
+import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
@@ -24,6 +26,7 @@ import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import com.example.ui.theme.SignalMint
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
@@ -134,14 +137,25 @@ private fun ViralLensApp(viewModel: ViralLensViewModel) {
     val loadMoreNotice by viewModel.loadMoreNotice.collectAsStateWithLifecycle()
     val nicheRadarState by viewModel.nicheRadarState.collectAsStateWithLifecycle()
     val recreationRankState by viewModel.recreationRankState.collectAsStateWithLifecycle()
+    val myChannelInput by viewModel.myChannelInput.collectAsStateWithLifecycle()
+    val matchedChannelProfile by viewModel.matchedChannelProfile.collectAsStateWithLifecycle()
+    val channelMatchState by viewModel.channelMatchState.collectAsStateWithLifecycle()
+    val apiKeyInput by viewModel.apiKeyInput.collectAsStateWithLifecycle()
+    val isUsingCustomKey by viewModel.isUsingCustomKey.collectAsStateWithLifecycle()
+    val apiKeyUiState by viewModel.apiKeyUiState.collectAsStateWithLifecycle()
 
     val urlInput by viewModel.urlInput.collectAsStateWithLifecycle()
     val targetNicheInput by viewModel.targetNicheInput.collectAsStateWithLifecycle()
     val previewState by viewModel.previewState.collectAsStateWithLifecycle()
 
     val savedItems by viewModel.savedAnalyses.collectAsStateWithLifecycle()
+    val savedSearches by viewModel.savedSearches.collectAsStateWithLifecycle()
     val savedSearchQuery by viewModel.savedSearchQuery.collectAsStateWithLifecycle()
     val savedSortMode by viewModel.savedSortMode.collectAsStateWithLifecycle()
+    val activeAiConfig by viewModel.activeAiConfig.collectAsStateWithLifecycle()
+    val configuredAiProviders by viewModel.configuredAiProviders.collectAsStateWithLifecycle()
+    val aiActionState by viewModel.aiActionState.collectAsStateWithLifecycle()
+    val aiModelsState by viewModel.aiModelsState.collectAsStateWithLifecycle()
 
     val analysisState by viewModel.analysisState.collectAsStateWithLifecycle()
     val chatMessages by viewModel.chatMessages.collectAsStateWithLifecycle()
@@ -159,9 +173,40 @@ private fun ViralLensApp(viewModel: ViralLensViewModel) {
     val generatedCoverBitmap by viewModel.generatedCoverBitmap.collectAsStateWithLifecycle()
     val coverStudioState by viewModel.coverStudioState.collectAsStateWithLifecycle()
     val productionProjectState by viewModel.productionProjectState.collectAsStateWithLifecycle()
+    val prePublishAuditState by viewModel.prePublishAuditState.collectAsStateWithLifecycle()
+    val uploadedVideoMetadata by viewModel.uploadedVideoMetadata.collectAsStateWithLifecycle()
+    val vlcCapturedFrames by viewModel.vlcCapturedFrames.collectAsStateWithLifecycle()
+    val uploadedVideoAuditState by viewModel.uploadedVideoAuditState.collectAsStateWithLifecycle()
+    val uploadedThumbnailMetadata by viewModel.uploadedThumbnailMetadata.collectAsStateWithLifecycle()
+    val thumbnailAuditState by viewModel.thumbnailAuditState.collectAsStateWithLifecycle()
+    val channelBrandKit by viewModel.channelBrandKit.collectAsStateWithLifecycle()
+    val studioScreenshots by viewModel.studioScreenshots.collectAsStateWithLifecycle()
+    val studioAuditState by viewModel.studioAuditState.collectAsStateWithLifecycle()
+    val abSlotA by viewModel.abSlotA.collectAsStateWithLifecycle()
+    val abSlotB by viewModel.abSlotB.collectAsStateWithLifecycle()
+    val abTestState by viewModel.abTestState.collectAsStateWithLifecycle()
+    val publishKitState by viewModel.publishKitState.collectAsStateWithLifecycle()
+    val channelDiagnosticInput by viewModel.channelDiagnosticInput.collectAsStateWithLifecycle()
+    val channelDiagnosticState by viewModel.channelDiagnosticState.collectAsStateWithLifecycle()
+    val shortsClipUrlInput by viewModel.shortsClipUrlInput.collectAsStateWithLifecycle()
+    val shortsClipState by viewModel.shortsClipState.collectAsStateWithLifecycle()
 
     val pendingDetail by viewModel.pendingNavigateToDetail.collectAsStateWithLifecycle()
     val pendingSharedUrl by viewModel.pendingSharedUrl.collectAsStateWithLifecycle()
+    val pendingExplore by viewModel.pendingNavigateToExplore.collectAsStateWithLifecycle()
+
+    LaunchedEffect(pendingExplore) {
+        if (pendingExplore) {
+            viewModel.consumePendingNavigateToExplore()
+            navController.navigate(ROUTE_EXPLORE) {
+                popUpTo(navController.graph.findStartDestination().id) {
+                    saveState = true
+                }
+                launchSingleTop = true
+                restoreState = true
+            }
+        }
+    }
 
     LaunchedEffect(pendingDetail) {
         if (pendingDetail) {
@@ -210,10 +255,23 @@ private fun ViralLensApp(viewModel: ViralLensViewModel) {
                                 }
                             },
                             icon = {
-                                Icon(
-                                    imageVector = if (selected) tab.selectedIcon else tab.unselectedIcon,
-                                    contentDescription = stringResource(tab.labelRes),
-                                )
+                                if (tab.route == ROUTE_ANALYZE && !selected) {
+                                    BadgedBox(
+                                        badge = {
+                                            Badge(containerColor = SignalMint)
+                                        }
+                                    ) {
+                                        Icon(
+                                            imageVector = tab.unselectedIcon,
+                                            contentDescription = stringResource(tab.labelRes),
+                                        )
+                                    }
+                                } else {
+                                    Icon(
+                                        imageVector = if (selected) tab.selectedIcon else tab.unselectedIcon,
+                                        contentDescription = stringResource(tab.labelRes),
+                                    )
+                                }
                             },
                             label = {
                                 Text(
@@ -253,6 +311,31 @@ private fun ViralLensApp(viewModel: ViralLensViewModel) {
                     loadMoreNotice = loadMoreNotice,
                     nicheRadarState = nicheRadarState,
                     recreationRankState = recreationRankState,
+                    myChannelInput = myChannelInput,
+                    matchedChannelProfile = matchedChannelProfile,
+                    channelMatchState = channelMatchState,
+                    onMyChannelInputChange = viewModel::updateMyChannelInput,
+                    onLinkMyChannel = { viewModel.linkMyChannel() },
+                    onClearMatchedChannel = viewModel::clearMatchedChannel,
+                    apiKeyInput = apiKeyInput,
+                    isUsingCustomKey = isUsingCustomKey,
+                    isDefaultKeyConfigured = viewModel.isDefaultYouTubeKeyConfigured,
+                    apiKeyUiState = apiKeyUiState,
+                    onApiKeyInputChange = viewModel::updateApiKeyInput,
+                    onTestAndSaveApiKey = viewModel::testAndSaveYouTubeApiKey,
+                    onRestoreDefaultApiKey = viewModel::restoreDefaultYouTubeApiKey,
+                    onResetApiKeyFeedback = viewModel::resetApiKeyFeedback,
+                    activeAiConfig = activeAiConfig,
+                    configuredAiProviders = configuredAiProviders,
+                    aiActionState = aiActionState,
+                    aiModelsState = aiModelsState,
+                    loadAiProviderConfig = viewModel::loadAiProviderConfig,
+                    onSaveAndActivateAiProvider = viewModel::saveAndActivateAiProvider,
+                    onTestAiProvider = viewModel::testAiProvider,
+                    onFetchAiModels = viewModel::fetchAiModels,
+                    onResetAiProviderFeedback = viewModel::resetAiProviderFeedback,
+                    onResetAiModelsState = viewModel::resetAiModelsState,
+                    onSaveCurrentSearch = viewModel::saveCurrentExploreSearch,
                     onSelectRegion = viewModel::selectRegion,
                     onSelectCategory = viewModel::selectCategory,
                     onSelectChannelFilter = viewModel::selectChannelFilter,
@@ -291,6 +374,53 @@ private fun ViralLensApp(viewModel: ViralLensViewModel) {
                     onClear = viewModel::clearAnalyzer,
                     onFetchPreview = { viewModel.fetchPreviewForInput() },
                     onStartAnalysis = { video -> viewModel.analyzeVideo(video) },
+                    uploadedVideoMetadata = uploadedVideoMetadata,
+                    uploadedVideoAuditState = uploadedVideoAuditState,
+                    vlcFrameCount = vlcCapturedFrames.size,
+                    onSaveVlcFrames = viewModel::saveVlcCapturedFrames,
+                    onPickUploadedVideoUri = viewModel::pickUploadedVideoUri,
+                    onClearUploadedVideo = viewModel::clearUploadedVideo,
+                    onAnalyzeUploadedVideo = { title, niche, transcript, channelsRaw ->
+                        viewModel.analyzeUploadedVideo(
+                            plannedTitle = title,
+                            targetNiche = niche,
+                            compareWithActiveReference = false,
+                            spokenTranscript = transcript,
+                            usedChannelsRaw = channelsRaw,
+                        )
+                    },
+                    uploadedThumbnailMetadata = uploadedThumbnailMetadata,
+                    thumbnailAuditState = thumbnailAuditState,
+                    onPickThumbnailAuditUri = viewModel::pickThumbnailAuditUri,
+                    onClearThumbnailAudit = viewModel::clearThumbnailAudit,
+                    onAnalyzeThumbnailAudit = { title, niche ->
+                        viewModel.analyzeUploadedThumbnail(
+                            videoTitle = title,
+                            targetNiche = niche,
+                            compareWithActiveReference = false,
+                        )
+                    },
+                    channelBrandKit = channelBrandKit,
+                    onSaveChannelBrandKit = viewModel::saveChannelBrandKit,
+                    abSlotA = abSlotA,
+                    abSlotB = abSlotB,
+                    abTestState = abTestState,
+                    onPickAbThumbnail = viewModel::pickAbThumbnail,
+                    onClearAbTest = viewModel::clearAbTest,
+                    onRunThumbnailAbTest = viewModel::runThumbnailAbTest,
+                    studioScreenshots = studioScreenshots,
+                    studioAuditState = studioAuditState,
+                    onPickStudioScreenshots = viewModel::pickStudioScreenshots,
+                    onClearStudioScreenshots = viewModel::clearStudioScreenshots,
+                    onAnalyzeStudioScreenshots = viewModel::analyzeStudioScreenshots,
+                    channelDiagnosticInput = channelDiagnosticInput,
+                    channelDiagnosticState = channelDiagnosticState,
+                    onChannelDiagnosticInputChange = viewModel::updateChannelDiagnosticInput,
+                    onRunChannelDiagnostic = viewModel::runChannelDiagnostic,
+                    shortsClipUrlInput = shortsClipUrlInput,
+                    shortsClipState = shortsClipState,
+                    onShortsClipUrlChange = viewModel::updateShortsClipUrlInput,
+                    onGenerateShortsClips = viewModel::generateShortsClips,
                     contentPadding = innerPadding,
                 )
             }
@@ -298,12 +428,34 @@ private fun ViralLensApp(viewModel: ViralLensViewModel) {
             composable(ROUTE_SAVED) {
                 SavedScreen(
                     items = savedItems,
+                    savedSearches = savedSearches,
                     searchQuery = savedSearchQuery,
                     sortMode = savedSortMode,
+                    activeAiConfig = activeAiConfig,
+                    configuredAiProviders = configuredAiProviders,
+                    aiActionState = aiActionState,
+                    aiModelsState = aiModelsState,
+                    loadAiProviderConfig = viewModel::loadAiProviderConfig,
+                    onSaveAndActivateAiProvider = viewModel::saveAndActivateAiProvider,
+                    onTestAiProvider = viewModel::testAiProvider,
+                    onFetchAiModels = viewModel::fetchAiModels,
+                    onResetAiProviderFeedback = viewModel::resetAiProviderFeedback,
+                    onResetAiModelsState = viewModel::resetAiModelsState,
                     onSearchChange = viewModel::updateSavedSearchQuery,
                     onSortChange = viewModel::updateSavedSortMode,
                     onOpenItem = viewModel::openSavedAnalysis,
                     onDeleteItem = viewModel::deleteSaved,
+                    onOpenSavedSearch = viewModel::openSavedSearch,
+                    onDeleteSavedSearch = viewModel::deleteSavedSearch,
+                    onGoExplore = {
+                        navController.navigate(ROUTE_EXPLORE) {
+                            popUpTo(navController.graph.findStartDestination().id) {
+                                saveState = true
+                            }
+                            launchSingleTop = true
+                            restoreState = true
+                        }
+                    },
                     onGoAnalyze = {
                         navController.navigate(ROUTE_ANALYZE) {
                             popUpTo(navController.graph.findStartDestination().id) {
@@ -335,6 +487,15 @@ private fun ViralLensApp(viewModel: ViralLensViewModel) {
                     generatedCoverBitmap = generatedCoverBitmap,
                     coverStudioState = coverStudioState,
                     productionProjectState = productionProjectState,
+                    prePublishAuditState = prePublishAuditState,
+                    uploadedVideoMetadata = uploadedVideoMetadata,
+                    uploadedVideoAuditState = uploadedVideoAuditState,
+                    vlcFrameCount = vlcCapturedFrames.size,
+                    onSaveVlcFrames = viewModel::saveVlcCapturedFrames,
+                    uploadedThumbnailMetadata = uploadedThumbnailMetadata,
+                    thumbnailAuditState = thumbnailAuditState,
+                    channelBrandKit = channelBrandKit,
+                    publishKitState = publishKitState,
                     onBack = { navController.popBackStack() },
                     onReanalyze = { video -> viewModel.analyzeVideo(video, forceRefresh = true) },
                     onSendQuestion = viewModel::sendFollowUpQuestion,
@@ -351,6 +512,28 @@ private fun ViralLensApp(viewModel: ViralLensViewModel) {
                     onCoverHeadlineChange = viewModel::updateCoverHeadlineInput,
                     onGenerateCover = viewModel::generateCustomCover,
                     onGenerateProductionProject = viewModel::generateProductionProject,
+                    onGeneratePublishKit = viewModel::generatePublishKit,
+                    onRunPrePublishAudit = viewModel::runPrePublishAudit,
+                    onPickUploadedVideoUri = viewModel::pickUploadedVideoUri,
+                    onClearUploadedVideo = viewModel::clearUploadedVideo,
+                    onAnalyzeUploadedVideo = { title, niche, transcript, channelsRaw ->
+                        viewModel.analyzeUploadedVideo(
+                            plannedTitle = title,
+                            targetNiche = niche,
+                            compareWithActiveReference = true,
+                            spokenTranscript = transcript,
+                            usedChannelsRaw = channelsRaw,
+                        )
+                    },
+                    onPickThumbnailAuditUri = viewModel::pickThumbnailAuditUri,
+                    onClearThumbnailAudit = viewModel::clearThumbnailAudit,
+                    onAnalyzeThumbnailAudit = { title, niche ->
+                        viewModel.analyzeUploadedThumbnail(
+                            videoTitle = title,
+                            targetNiche = niche,
+                            compareWithActiveReference = true,
+                        )
+                    },
                 )
             }
         }

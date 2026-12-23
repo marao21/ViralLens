@@ -5,13 +5,20 @@ import android.graphics.BitmapFactory
 import android.util.Log
 import com.example.BuildConfig
 import com.example.data.model.BrCompetitorVideo
+import com.example.data.model.ChannelDiagnosticSnapshot
+import com.example.data.model.ChannelIdentifier
+import com.example.data.model.ChannelMatchProfile
 import com.example.data.model.ChannelMiniVideo
 import com.example.data.model.ChannelOutlierReport
+import com.example.data.model.ChannelRawInfo
+import com.example.data.model.ChannelUploadedVideoSnapshot
 import com.example.data.model.DurationFilterMode
+import com.example.data.model.Formatters
 import com.example.data.model.NicheCategory
 import com.example.data.model.VideoComment
 import com.example.data.model.ViralRegion
 import com.example.data.model.ViralVideo
+import com.example.data.model.YouTubeChannelParser
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
@@ -28,19 +35,26 @@ import kotlin.math.max
 
 private const val TAG = "YouTubeRepository"
 private const val PLACEHOLDER_KEY = "MY_YOUTUBE_API_KEY"
-private const val TRENDING_CACHE_TTL_MS = 15 * 60 * 1000L
+private const val YOUTUBE_CACHE_TTL_MS = 6 * 60 * 60 * 1000L
 private val GLOBAL_FAST_CODES = listOf("BR", "US", "ES", "GB", "JP", "HK")
 
-class YouTubeRepository {
+class YouTubeRepository(
+    private val customKeyProvider: () -> String = { "" },
+) {
     private val client = OkHttpClient.Builder()
         .connectTimeout(12, TimeUnit.SECONDS)
         .readTimeout(18, TimeUnit.SECONDS)
         .followRedirects(true)
         .build()
 
-    // In-memory caches minimize YouTube API quota burn across refreshes & filter switches
+    // 6-hour in-memory caches minimize YouTube API quota burn across refreshes & revisits
     private val channelMetaCache = ConcurrentHashMap<String, Pair<Long, String>>()
     private val trendingPageCache = ConcurrentHashMap<String, Pair<Long, Pair<List<ViralVideo>, String?>>>()
+    private val searchBatchCache = ConcurrentHashMap<String, Pair<Long, SearchBatchResult.Success>>()
+    private val channelOutlierCache = ConcurrentHashMap<String, Pair<Long, ChannelOutlierReport>>()
+    private val commentsCache = ConcurrentHashMap<String, Pair<Long, List<VideoComment>>>()
+    private val brazilCompetitorsCache = ConcurrentHashMap<String, Pair<Long, List<BrCompetitorVideo>>>()
+    private val channelProfileCache = ConcurrentHashMap<String, Pair<Long, ChannelRawInfo>>()
 
     private fun isQuotaOrRateLimit(code: Int, body: String): Boolean {
         if (code == 429) return true
@@ -52,7 +66,7 @@ class YouTubeRepository {
             )
     }
 
-    private val apiKey: String
+    private val defaultApiKey: String
         get() {
             val raw = try {
                 BuildConfig.YOUTUBE_API_KEY
@@ -62,8 +76,63 @@ class YouTubeRepository {
             return if (raw.isBlank() || raw == PLACEHOLDER_KEY) "" else raw.trim()
         }
 
+    private val apiKey: String
+        get() = customKeyProvider().trim().ifBlank { defaultApiKey }
+
+    val isDefaultKeyConfigured: Boolean
+        get() = defaultApiKey.isNotEmpty()
+
+    val isUsingCustomKey: Boolean
+        get() = customKeyProvider().trim().isNotEmpty()
+
     val isApiKeyConfigured: Boolean
         get() = apiKey.isNotEmpty()
+
+    fun clearCaches() {
+        channelMetaCache.clear()
+        trendingPageCache.clear()
+        searchBatchCache.clear()
+        channelOutlierCache.clear()
+        commentsCache.clear()
+        brazilCompetitorsCache.clear()
+        channelProfileCache.clear()
+    }
+
+    /**
+     * Tests a candidate YouTube Data API v3 key using a minimal 1-quota-unit request.
+     */
+    suspend fun testApiKey(candidateKey: String): Result<Unit> = withContext(Dispatchers.IO) {
+        val cleaned = candidateKey.trim()
+        if (cleaned.length < 20) {
+            return@withContext Result.failure(IllegalArgumentException("Chave inválida. Ela normalmente começa com AIza e tem cerca de 39 caracteres."))
+        }
+        try {
+            val url = "https://www.googleapis.com/youtube/v3/videos"
+                .toHttpUrl()
+                .newBuilder()
+                .addQueryParameter("part", "id")
+                .addQueryParameter("chart", "mostPopular")
+                .addQueryParameter("regionCode", "BR")
+                .addQueryParameter("maxResults", "1")
+                .addQueryParameter("key", cleaned)
+                .build()
+            client.newCall(Request.Builder().url(url).build()).execute().use { resp ->
+                val body = resp.body?.string().orEmpty()
+                if (resp.isSuccessful) {
+                    return@withContext Result.success(Unit)
+                }
+                if (isQuotaOrRateLimit(resp.code, body)) {
+                    return@withContext Result.failure(
+                        IOException("Esta chave é válida, mas atingiu a cota diária do Google (HTTP ${resp.code}). Crie um projeto novo no Google Cloud ou aguarde a renovação.")
+                    )
+                }
+                val msg = parseYouTubeErrorMessage(body)
+                Result.failure(IOException("Chave recusada (HTTP ${resp.code}): $msg"))
+            }
+        } catch (e: IOException) {
+            Result.failure(IOException("Erro de rede ao testar a chave: ${e.localizedMessage.orEmpty()}"))
+        }
+    }
 
     suspend fun fetchTrendingVideos(
         regionCode: String = ViralRegion.GLOBAL_CODE,
@@ -97,13 +166,14 @@ class YouTubeRepository {
         }
         try {
             val isGlobal = regionCode == ViralRegion.GLOBAL_CODE
-            val shouldUseTrending = !forceSearch && !cursor.trendingExhausted
+            val isCustomNiche = NicheCategory.isCustomNiche(categoryId)
+            val shouldUseTrending = !forceSearch && !isCustomNiche && !cursor.trendingExhausted
 
             if (shouldUseTrending) {
                 if (isGlobal) {
                     val fetched = fetchGlobalTrendingPage(
                         categoryId = categoryId,
-                        maxResultsPerRegion = 25,
+                        maxResultsPerRegion = 40,
                     )
                     val enriched = enrichVideosWithChannelMeta(fetched)
                     return@withContext Result.success(
@@ -232,7 +302,7 @@ class YouTubeRepository {
         val cacheKey = "$regionCode::$categoryId::${pageToken.orEmpty()}::$maxResults"
         val now = System.currentTimeMillis()
         trendingPageCache[cacheKey]?.let { (cachedAt, payload) ->
-            if (now - cachedAt < TRENDING_CACHE_TTL_MS && payload.first.isNotEmpty()) {
+            if (now - cachedAt < YOUTUBE_CACHE_TTL_MS && payload.first.isNotEmpty()) {
                 return Result.success(payload)
             }
         }
@@ -246,8 +316,8 @@ class YouTubeRepository {
             .addQueryParameter("maxResults", maxResults.coerceIn(1, 50).toString())
             .addQueryParameter("key", apiKey)
 
-        if (categoryId != "0" && categoryId.isNotBlank()) {
-            urlBuilder.addQueryParameter("videoCategoryId", categoryId)
+        NicheCategory.apiCategoryIdOrNull(categoryId)?.let { apiCat ->
+            urlBuilder.addQueryParameter("videoCategoryId", apiCat)
         }
         if (!pageToken.isNullOrBlank()) {
             urlBuilder.addQueryParameter("pageToken", pageToken)
@@ -276,7 +346,9 @@ class YouTubeRepository {
             if (items != null) {
                 for (i in 0 until items.length()) {
                     val item = items.optJSONObject(i) ?: continue
-                    parseVideoApiItem(item, regionCode)?.let { videos.add(it) }
+                    parseVideoApiItem(item, regionCode)
+                        ?.takeIf { it.categoryId != NicheCategory.MUSIC_CATEGORY_ID }
+                        ?.let { videos.add(it) }
                 }
             }
             val nextToken = json.optString("nextPageToken", "").takeIf(String::isNotBlank)
@@ -440,6 +512,13 @@ class YouTubeRepository {
         pageToken: String?,
         maxResults: Int,
     ): SearchBatchResult {
+        val searchCacheKey = "$regionCode::$categoryId::${durationFilter.name}::$query::$windowIndex::${pageToken.orEmpty()}::$maxResults"
+        val now = System.currentTimeMillis()
+        searchBatchCache[searchCacheKey]?.let { (cachedAt, payload) ->
+            if (now - cachedAt < YOUTUBE_CACHE_TTL_MS && payload.videos.isNotEmpty()) {
+                return payload
+            }
+        }
         val urlBuilder = "https://www.googleapis.com/youtube/v3/search"
             .toHttpUrl()
             .newBuilder()
@@ -456,8 +535,8 @@ class YouTubeRepository {
         ViralSearchSeeds.relevanceLanguageFor(regionCode)?.let { lang ->
             urlBuilder.addQueryParameter("relevanceLanguage", lang)
         }
-        if (categoryId != "0" && categoryId.isNotBlank()) {
-            urlBuilder.addQueryParameter("videoCategoryId", categoryId)
+        NicheCategory.apiCategoryIdOrNull(categoryId)?.let { apiCat ->
+            urlBuilder.addQueryParameter("videoCategoryId", apiCat)
         }
         when (durationFilter) {
             DurationFilterMode.MID_3_20 -> urlBuilder.addQueryParameter("videoDuration", "medium")
@@ -510,7 +589,79 @@ class YouTubeRepository {
 
         // Batch hydrate full snippet + statistics + contentDetails (only 1 quota unit per 50 videos!)
         val videos = fetchVideosByIds(ids, fallbackRegionCode = regionCode)
-        return SearchBatchResult.Success(videos, nextToken)
+            .filter { it.categoryId != NicheCategory.MUSIC_CATEGORY_ID }
+        val success = SearchBatchResult.Success(videos, nextToken)
+        if (videos.isNotEmpty()) {
+            searchBatchCache[searchCacheKey] = now to success
+        }
+        return success
+    }
+
+    /**
+     * Targeted, 6-hour-cached search using high-yield outlier keywords so tight filters
+     * like Small Channel (<100K subs) + 1M+ views return real breakout videos instead of 0.
+     */
+    suspend fun fetchOutlierSearchBatch(
+        regionCode: String,
+        categoryId: String,
+        durationFilter: DurationFilterMode,
+        querySlot: Int,
+        windowIndex: Int = 1, // 90-day rolling window catches real small-channel 1M+ breakouts
+    ): Result<ViralFeedPage> = withContext(Dispatchers.IO) {
+        if (!isApiKeyConfigured) {
+            return@withContext Result.failure(IllegalStateException("YOUTUBE_API_KEY não configurada."))
+        }
+        val targetRegion = if (regionCode == ViralRegion.GLOBAL_CODE) {
+            if (querySlot % 2 == 0) "US" else "BR"
+        } else {
+            regionCode
+        }
+        val seeds = ViralSearchSeeds.outlierSeedsFor(targetRegion, categoryId)
+        val seed = seeds[querySlot.coerceAtLeast(0) % seeds.size]
+        val safeWindow = windowIndex % ViralSearchSeeds.TIME_WINDOWS_DAYS.size
+
+        when (
+            val sr = executeSearchVideos(
+                regionCode = targetRegion,
+                categoryId = categoryId,
+                durationFilter = durationFilter,
+                query = seed,
+                windowIndex = safeWindow,
+                pageToken = null,
+                maxResults = 50,
+            )
+        ) {
+            is SearchBatchResult.Success -> {
+                val enriched = enrichVideosWithChannelMeta(sr.videos)
+                Result.success(
+                    ViralFeedPage(
+                        videos = enriched,
+                        nextCursor = ViralFeedCursor(
+                            trendingExhausted = true,
+                            searchWindowIndex = safeWindow,
+                            queryIndex = querySlot + 1,
+                            hasMore = true,
+                        ),
+                    )
+                )
+            }
+            is SearchBatchResult.QuotaExceeded -> {
+                Result.success(
+                    ViralFeedPage(
+                        videos = emptyList(),
+                        nextCursor = ViralFeedCursor(
+                            trendingExhausted = true,
+                            searchQuotaHit = true,
+                            hasMore = false,
+                        ),
+                        warningMessage = sr.message,
+                    )
+                )
+            }
+            is SearchBatchResult.Error -> {
+                Result.failure(IOException(sr.message))
+            }
+        }
     }
 
     private fun fetchVideosByIds(ids: List<String>, fallbackRegionCode: String): List<ViralVideo> {
@@ -852,6 +1003,13 @@ class YouTubeRepository {
         currentViewCount: Long,
     ): ChannelOutlierReport = withContext(Dispatchers.IO) {
         if (!isApiKeyConfigured || channelId.isBlank()) return@withContext ChannelOutlierReport()
+        val cacheKey = "$channelId::$currentVideoId"
+        val now = System.currentTimeMillis()
+        channelOutlierCache[cacheKey]?.let { (cachedAt, report) ->
+            if (now - cachedAt < YOUTUBE_CACHE_TTL_MS && report.sampleSize > 0) {
+                return@withContext report
+            }
+        }
         try {
             // 1. Resolve uploads playlist ID (1 quota unit)
             val channelUrl = "https://www.googleapis.com/youtube/v3/channels"
@@ -952,7 +1110,7 @@ class YouTubeRepository {
                 .take(4)
                 .map { it.copy(outlierVsMedian = it.viewCount.toDouble() / median.toDouble()) }
 
-            ChannelOutlierReport(
+            val report = ChannelOutlierReport(
                 channelMedianViews = median,
                 channelAvgViews = avg,
                 sampleSize = rawVideos.size,
@@ -960,6 +1118,8 @@ class YouTubeRepository {
                 recentViralCount = viralCount,
                 topRecentVideos = topWithOutlier,
             )
+            channelOutlierCache[cacheKey] = now to report
+            report
         } catch (e: Exception) {
             Log.w(TAG, "Channel outlier report failed for $channelId", e)
             ChannelOutlierReport()
@@ -971,6 +1131,13 @@ class YouTubeRepository {
         maxResults: Int = 35,
     ): List<VideoComment> = withContext(Dispatchers.IO) {
         if (!isApiKeyConfigured || videoId.isBlank()) return@withContext emptyList()
+        val cacheKey = "$videoId::$maxResults"
+        val now = System.currentTimeMillis()
+        commentsCache[cacheKey]?.let { (cachedAt, list) ->
+            if (now - cachedAt < YOUTUBE_CACHE_TTL_MS && list.isNotEmpty()) {
+                return@withContext list
+            }
+        }
         try {
             val url = "https://www.googleapis.com/youtube/v3/commentThreads"
                 .toHttpUrl()
@@ -988,7 +1155,7 @@ class YouTubeRepository {
                     return@use emptyList()
                 }
                 val items = JSONObject(resp.body?.string().orEmpty()).optJSONArray("items") ?: return@use emptyList()
-                (0 until items.length()).mapNotNull { i ->
+                val list = (0 until items.length()).mapNotNull { i ->
                     val top = items.optJSONObject(i)
                         ?.optJSONObject("snippet")
                         ?.optJSONObject("topLevelComment")
@@ -1001,6 +1168,10 @@ class YouTubeRepository {
                         likeCount = top.optLong("likeCount", 0L),
                     )
                 }
+                if (list.isNotEmpty()) {
+                    commentsCache[cacheKey] = now to list
+                }
+                list
             }
         } catch (e: Exception) {
             Log.w(TAG, "Top comments fetch failed for $videoId", e)
@@ -1011,9 +1182,29 @@ class YouTubeRepository {
     suspend fun searchBrazilCompetitors(
         queryPt: String,
         maxResults: Int = 8,
+    ): List<BrCompetitorVideo> = searchCountryCompetitors(
+        regionCode = "BR",
+        languageCode = "pt",
+        query = queryPt,
+        maxResults = maxResults,
+    )
+
+    suspend fun searchCountryCompetitors(
+        regionCode: String,
+        languageCode: String,
+        query: String,
+        excludeVideoId: String = "",
+        maxResults: Int = 8,
     ): List<BrCompetitorVideo> = withContext(Dispatchers.IO) {
-        val cleanQuery = queryPt.trim()
+        val cleanQuery = query.trim()
         if (!isApiKeyConfigured || cleanQuery.isBlank()) return@withContext emptyList()
+        val cacheKey = "${regionCode.uppercase()}::${languageCode.lowercase()}::${cleanQuery.lowercase()}::$maxResults"
+        val now = System.currentTimeMillis()
+        brazilCompetitorsCache[cacheKey]?.let { (cachedAt, list) ->
+            if (now - cachedAt < YOUTUBE_CACHE_TTL_MS && list.isNotEmpty()) {
+                return@withContext list.filter { it.videoId != excludeVideoId }
+            }
+        }
         try {
             val searchUrl = "https://www.googleapis.com/youtube/v3/search"
                 .toHttpUrl()
@@ -1021,8 +1212,8 @@ class YouTubeRepository {
                 .addQueryParameter("part", "snippet")
                 .addQueryParameter("type", "video")
                 .addQueryParameter("q", cleanQuery)
-                .addQueryParameter("regionCode", "BR")
-                .addQueryParameter("relevanceLanguage", "pt")
+                .addQueryParameter("regionCode", regionCode.uppercase())
+                .addQueryParameter("relevanceLanguage", languageCode.lowercase())
                 .addQueryParameter("order", "viewCount")
                 .addQueryParameter("maxResults", maxResults.coerceIn(1, 15).toString())
                 .addQueryParameter("key", apiKey)
@@ -1030,7 +1221,7 @@ class YouTubeRepository {
 
             val partials = client.newCall(Request.Builder().url(searchUrl).build()).execute().use { resp ->
                 if (!resp.isSuccessful) {
-                    Log.w(TAG, "BR search HTTP ${resp.code} for '$cleanQuery'")
+                    Log.w(TAG, "$regionCode search HTTP ${resp.code} for '$cleanQuery'")
                     return@use emptyList()
                 }
                 val items = JSONObject(resp.body?.string().orEmpty()).optJSONArray("items") ?: return@use emptyList()
@@ -1075,14 +1266,421 @@ class YouTubeRepository {
                     }
                 }
             }
-            partials
+            val sorted = partials
                 .map { it.copy(viewCount = viewsById[it.videoId] ?: 0L) }
                 .sortedByDescending { it.viewCount }
+            if (sorted.isNotEmpty()) {
+                brazilCompetitorsCache[cacheKey] = now to sorted
+            }
+            sorted.filter { it.videoId != excludeVideoId }
         } catch (e: Exception) {
-            Log.w(TAG, "Brazil competitor search failed for '$cleanQuery'", e)
+            Log.w(TAG, "$regionCode competitor search failed for '$cleanQuery'", e)
             emptyList()
         }
     }
+
+    /**
+     * Resolves a YouTube channel from URL, @handle, channel ID, or plain name using the
+     * YouTube Data API v3, fetching metadata + last 12 video titles (typically 2 quota units).
+     */
+    suspend fun resolveChannelInfo(rawInput: String): Result<ChannelRawInfo> = withContext(Dispatchers.IO) {
+        if (!isApiKeyConfigured) {
+            return@withContext Result.failure(IllegalStateException("Chave da YouTube API não configurada."))
+        }
+        val identifier = YouTubeChannelParser.parse(rawInput)
+            ?: return@withContext Result.failure(IllegalArgumentException("Cole o @handle, nome ou link do seu canal do YouTube."))
+
+        val cacheKey = rawInput.trim().lowercase()
+        val now = System.currentTimeMillis()
+        channelProfileCache[cacheKey]?.let { (cachedAt, cached) ->
+            if (now - cachedAt < YOUTUBE_CACHE_TTL_MS) {
+                return@withContext Result.success(cached)
+            }
+        }
+
+        try {
+            // Step 1: Lookup channel snippet, statistics & uploads playlist ID
+            val channelJson = when (identifier) {
+                is ChannelIdentifier.ChannelId -> queryChannelItem("id", identifier.id)
+                is ChannelIdentifier.Handle -> queryChannelItem("forHandle", identifier.handle)
+                is ChannelIdentifier.LegacyUsername -> queryChannelItem("forUsername", identifier.username)
+                is ChannelIdentifier.SearchQuery -> {
+                    // Try handle lookup first (1 quota unit) before falling back to search (100 units)
+                    val compactHandle = identifier.query.replace(" ", "")
+                    val byHandle = if (compactHandle.length in 3..30) queryChannelItem("forHandle", compactHandle) else null
+                    byHandle ?: searchChannelByName(identifier.query)
+                }
+            } ?: return@withContext Result.failure(
+                IllegalArgumentException("Canal não encontrado. Tente colar o link completo ou @handle do YouTube.")
+            )
+
+            val channelId = channelJson.optString("id", "").ifBlank {
+                return@withContext Result.failure(IllegalStateException("Resposta inválida da API para este canal."))
+            }
+            val snippet = channelJson.optJSONObject("snippet") ?: JSONObject()
+            val stats = channelJson.optJSONObject("statistics") ?: JSONObject()
+            val thumbs = snippet.optJSONObject("thumbnails") ?: JSONObject()
+            val thumb = thumbs.optJSONObject("medium")?.optString("url")
+                ?: thumbs.optJSONObject("high")?.optString("url")
+                ?: thumbs.optJSONObject("default")?.optString("url")
+                .orEmpty()
+            val uploadsPlaylist = channelJson.optJSONObject("contentDetails")
+                ?.optJSONObject("relatedPlaylists")
+                ?.optString("uploads", "")
+                .orEmpty()
+
+            // Step 2: Fetch up to 12 recent video titles (1 quota unit)
+            val recentTitles = if (uploadsPlaylist.isNotBlank()) {
+                val plUrl = "https://www.googleapis.com/youtube/v3/playlistItems"
+                    .toHttpUrl()
+                    .newBuilder()
+                    .addQueryParameter("part", "snippet")
+                    .addQueryParameter("playlistId", uploadsPlaylist)
+                    .addQueryParameter("maxResults", "12")
+                    .addQueryParameter("key", apiKey)
+                    .build()
+                client.newCall(Request.Builder().url(plUrl).build()).execute().use { resp ->
+                    if (!resp.isSuccessful) return@use emptyList()
+                    val items = JSONObject(resp.body?.string().orEmpty()).optJSONArray("items") ?: return@use emptyList()
+                    (0 until items.length()).mapNotNull { i ->
+                        items.optJSONObject(i)
+                            ?.optJSONObject("snippet")
+                            ?.optString("title", "")
+                            ?.trim()
+                            ?.takeIf { it.isNotBlank() && !it.equals("Private video", ignoreCase = true) }
+                    }
+                }
+            } else emptyList()
+
+            val info = ChannelRawInfo(
+                channelId = channelId,
+                title = unescapeHtml(snippet.optString("title", "").ifBlank { rawInput.trim() }),
+                handle = snippet.optString("customUrl", "").removePrefix("@"),
+                description = snippet.optString("description", ""),
+                countryCode = snippet.optString("country", "").uppercase(),
+                subscriberCount = stats.optLong("subscriberCount", 0L),
+                thumbnailUrl = thumb,
+                recentVideoTitles = recentTitles,
+            )
+            channelProfileCache[cacheKey] = now to info
+            Result.success(info)
+        } catch (e: IOException) {
+            Log.e(TAG, "Network error resolving channel", e)
+            Result.failure(e)
+        } catch (e: Exception) {
+            Log.e(TAG, "Failed resolving channel", e)
+            Result.failure(e)
+        }
+    }
+
+    private fun queryChannelItem(paramName: String, value: String): JSONObject? {
+        val url = "https://www.googleapis.com/youtube/v3/channels"
+            .toHttpUrl()
+            .newBuilder()
+            .addQueryParameter("part", "snippet,statistics,contentDetails")
+            .addQueryParameter(paramName, value)
+            .addQueryParameter("key", apiKey)
+            .build()
+        return client.newCall(Request.Builder().url(url).build()).execute().use { resp ->
+            val body = resp.body?.string().orEmpty()
+            if (!resp.isSuccessful) {
+                if (isQuotaOrRateLimit(resp.code, body)) {
+                    throw IOException("Cota diária da YouTube API atingida. Tente novamente mais tarde (renova à meia-noite do Pacífico).")
+                }
+                return@use null
+            }
+            JSONObject(body).optJSONArray("items")?.optJSONObject(0)
+        }
+    }
+
+    private fun searchChannelByName(query: String): JSONObject? {
+        val searchUrl = "https://www.googleapis.com/youtube/v3/search"
+            .toHttpUrl()
+            .newBuilder()
+            .addQueryParameter("part", "id")
+            .addQueryParameter("type", "channel")
+            .addQueryParameter("q", query)
+            .addQueryParameter("maxResults", "1")
+            .addQueryParameter("key", apiKey)
+            .build()
+        val foundId = client.newCall(Request.Builder().url(searchUrl).build()).execute().use { resp ->
+            val body = resp.body?.string().orEmpty()
+            if (!resp.isSuccessful) {
+                if (isQuotaOrRateLimit(resp.code, body)) {
+                    throw IOException("Cota diária da YouTube API atingida. Tente colar o @handle do canal para economizar cota.")
+                }
+                return@use ""
+            }
+            JSONObject(body).optJSONArray("items")
+                ?.optJSONObject(0)
+                ?.optJSONObject("id")
+                ?.optString("channelId", "")
+                .orEmpty()
+        }
+        if (foundId.isBlank()) return null
+        return queryChannelItem("id", foundId)
+    }
+
+    /**
+     * Fetches viral videos tailored specifically to a user's channel niche profile:
+     * 1) Cheap `chart=mostPopular` across the channel's matched YouTube categories (1 unit/call)
+     * 2) At most 1 targeted 6-hour-cached `search.list` using the AI-picked niche keywords
+     */
+    suspend fun fetchChannelMatchedVirals(
+        profile: ChannelMatchProfile,
+        regionCode: String,
+        durationFilter: DurationFilterMode,
+    ): Result<ViralFeedPage> = withContext(Dispatchers.IO) {
+        if (!isApiKeyConfigured) {
+            return@withContext Result.failure(IllegalStateException("Chave da YouTube API não configurada."))
+        }
+        val categories = profile.allCategoryIds.ifEmpty { listOf("24") }.take(2)
+        val regions = if (regionCode == ViralRegion.GLOBAL_CODE) listOf("BR", "US", "ES") else listOf(regionCode)
+        val combined = mutableListOf<ViralVideo>()
+        val seenIds = mutableSetOf<String>()
+        var warning: String? = null
+        var quotaHit = false
+
+        // 1. Cheap category trending (cached 6h)
+        coroutineScope {
+            val jobs = categories.flatMap { cat ->
+                regions.map { reg ->
+                    async { fetchRegionTrendingPage(reg, cat, 25, null) }
+                }
+            }
+            jobs.awaitAll().forEach { res ->
+                res.onSuccess { (list, _) ->
+                    list.filter { it.channelId != profile.channelId }.forEach { v ->
+                        if (seenIds.add(v.videoId)) combined.add(v)
+                    }
+                }.onFailure { err ->
+                    val msg = err.message.orEmpty()
+                    if (msg.contains("cota", ignoreCase = true) || msg.contains("limite", ignoreCase = true)) {
+                        quotaHit = true
+                    }
+                    if (warning == null) warning = msg
+                }
+            }
+        }
+
+        // 2. One targeted sub-niche search (cached 6h) for true channel vibe matching
+        if (!quotaHit && profile.searchKeywords.isNotEmpty()) {
+            val query = profile.searchKeywords.take(2).joinToString(" OR ")
+            val searchRegion = if (regionCode == ViralRegion.GLOBAL_CODE) "BR" else regionCode
+            when (
+                val sr = executeSearchVideos(
+                    regionCode = searchRegion,
+                    categoryId = profile.primaryCategoryId,
+                    durationFilter = durationFilter,
+                    query = query,
+                    windowIndex = 1, // recent 30 days for fresh virals
+                    pageToken = null,
+                    maxResults = 30,
+                )
+            ) {
+                is SearchBatchResult.Success -> {
+                    sr.videos.filter { it.channelId != profile.channelId }.forEach { v ->
+                        if (seenIds.add(v.videoId)) combined.add(v)
+                    }
+                }
+                is SearchBatchResult.QuotaExceeded -> {
+                    quotaHit = true
+                    if (warning == null) warning = sr.message
+                }
+                is SearchBatchResult.Error -> {
+                    Log.w(TAG, "Channel tailored search warning: ${sr.message}")
+                }
+            }
+        }
+
+        if (combined.isEmpty() && warning != null) {
+            return@withContext Result.failure(IOException(warning))
+        }
+
+        val enriched = enrichVideosWithChannelMeta(combined)
+        Result.success(
+            ViralFeedPage(
+                videos = enriched,
+                nextCursor = ViralFeedCursor(
+                    trendingExhausted = true,
+                    searchQuotaHit = quotaHit,
+                    hasMore = false,
+                ),
+                warningMessage = warning,
+            )
+        )
+    }
+
+    /**
+     * Fetches real channel stats + up to 25 recent videos (with real views, likes, comments,
+     * durations, tags count and description lengths) for deep channel diagnostics.
+     * Accepts either a channel URL/@handle/ID/name OR any published video URL (youtu.be, watch, shorts).
+     */
+    suspend fun fetchChannelDiagnosticSnapshot(rawInput: String): Result<ChannelDiagnosticSnapshot> =
+        withContext(Dispatchers.IO) {
+            if (!isApiKeyConfigured) {
+                return@withContext Result.failure(
+                    IllegalStateException("Chave da YouTube API não configurada.")
+                )
+            }
+            val trimmed = rawInput.trim()
+            if (trimmed.isBlank()) {
+                return@withContext Result.failure(
+                    IllegalArgumentException("Cole o link de um vídeo postado, @handle ou link do seu canal.")
+                )
+            }
+
+            try {
+                // 1) If user pasted a video link (e.g. https://youtu.be/XXXX), resolve owning channelId first
+                val maybeVideoId = YouTubeUrlParser.extractVideoId(trimmed)
+                val channelJson: JSONObject = if (maybeVideoId != null) {
+                    val vUrl = "https://www.googleapis.com/youtube/v3/videos"
+                        .toHttpUrl()
+                        .newBuilder()
+                        .addQueryParameter("part", "snippet")
+                        .addQueryParameter("id", maybeVideoId)
+                        .addQueryParameter("key", apiKey)
+                        .build()
+                    val ownerChannelId = client.newCall(Request.Builder().url(vUrl).build()).execute().use { resp ->
+                        val body = resp.body?.string().orEmpty()
+                        if (!resp.isSuccessful) {
+                            if (isQuotaOrRateLimit(resp.code, body)) {
+                                throw IOException("Cota diária da YouTube API atingida. Tente novamente mais tarde.")
+                            }
+                            return@use ""
+                        }
+                        JSONObject(body).optJSONArray("items")
+                            ?.optJSONObject(0)
+                            ?.optJSONObject("snippet")
+                            ?.optString("channelId", "")
+                            .orEmpty()
+                    }
+                    if (ownerChannelId.isBlank()) {
+                        return@withContext Result.failure(
+                            IllegalArgumentException("Não foi possível encontrar o canal desse vídeo. Verifique se ele é público.")
+                        )
+                    }
+                    queryChannelItem("id", ownerChannelId)
+                } else {
+                    val identifier = YouTubeChannelParser.parse(trimmed)
+                        ?: return@withContext Result.failure(
+                            IllegalArgumentException("Link inválido. Use o link de um vídeo, @handle ou URL do canal.")
+                        )
+                    when (identifier) {
+                        is ChannelIdentifier.ChannelId -> queryChannelItem("id", identifier.id)
+                        is ChannelIdentifier.Handle -> queryChannelItem("forHandle", identifier.handle)
+                        is ChannelIdentifier.LegacyUsername -> queryChannelItem("forUsername", identifier.username)
+                        is ChannelIdentifier.SearchQuery -> {
+                            val compact = identifier.query.replace(" ", "")
+                            val byHandle = if (compact.length in 3..30) queryChannelItem("forHandle", compact) else null
+                            byHandle ?: searchChannelByName(identifier.query)
+                        }
+                    }
+                } ?: return@withContext Result.failure(
+                    IllegalArgumentException("Canal não encontrado. Tente colar o link de um vídeo público ou @handle exato.")
+                )
+
+                val channelId = channelJson.optString("id", "").ifBlank {
+                    return@withContext Result.failure(IllegalStateException("Resposta inválida para este canal."))
+                }
+                val snippet = channelJson.optJSONObject("snippet") ?: JSONObject()
+                val stats = channelJson.optJSONObject("statistics") ?: JSONObject()
+                val thumbs = snippet.optJSONObject("thumbnails") ?: JSONObject()
+                val thumb = thumbs.optJSONObject("medium")?.optString("url")
+                    ?: thumbs.optJSONObject("high")?.optString("url")
+                    ?: thumbs.optJSONObject("default")?.optString("url")
+                    .orEmpty()
+                val uploadsPlaylist = channelJson.optJSONObject("contentDetails")
+                    ?.optJSONObject("relatedPlaylists")
+                    ?.optString("uploads", "")
+                    .orEmpty()
+
+                val recentVideos = if (uploadsPlaylist.isNotBlank()) {
+                    val plUrl = "https://www.googleapis.com/youtube/v3/playlistItems"
+                        .toHttpUrl()
+                        .newBuilder()
+                        .addQueryParameter("part", "contentDetails")
+                        .addQueryParameter("playlistId", uploadsPlaylist)
+                        .addQueryParameter("maxResults", "25")
+                        .addQueryParameter("key", apiKey)
+                        .build()
+                    val ids = client.newCall(Request.Builder().url(plUrl).build()).execute().use { resp ->
+                        if (!resp.isSuccessful) return@use emptyList()
+                        val items = JSONObject(resp.body?.string().orEmpty()).optJSONArray("items") ?: return@use emptyList()
+                        (0 until items.length()).mapNotNull { i ->
+                            items.optJSONObject(i)
+                                ?.optJSONObject("contentDetails")
+                                ?.optString("videoId", "")
+                                ?.takeIf(String::isNotBlank)
+                        }.distinct()
+                    }
+                    if (ids.isEmpty()) {
+                        emptyList()
+                    } else {
+                        val videosUrl = "https://www.googleapis.com/youtube/v3/videos"
+                            .toHttpUrl()
+                            .newBuilder()
+                            .addQueryParameter("part", "snippet,statistics,contentDetails")
+                            .addQueryParameter("id", ids.joinToString(","))
+                            .addQueryParameter("key", apiKey)
+                            .build()
+                        client.newCall(Request.Builder().url(videosUrl).build()).execute().use { resp ->
+                            if (!resp.isSuccessful) return@use emptyList()
+                            val items = JSONObject(resp.body?.string().orEmpty()).optJSONArray("items") ?: return@use emptyList()
+                            (0 until items.length()).mapNotNull { i ->
+                                val item = items.optJSONObject(i) ?: return@mapNotNull null
+                                val vid = item.optString("id", "").ifBlank { return@mapNotNull null }
+                                val vSnip = item.optJSONObject("snippet") ?: return@mapNotNull null
+                                val vStats = item.optJSONObject("statistics") ?: JSONObject()
+                                val vDetails = item.optJSONObject("contentDetails") ?: JSONObject()
+                                val vThumbs = vSnip.optJSONObject("thumbnails") ?: JSONObject()
+                                val vThumb = vThumbs.optJSONObject("medium")?.optString("url")
+                                    ?: vThumbs.optJSONObject("default")?.optString("url")
+                                    ?: "https://i.ytimg.com/vi/$vid/hqdefault.jpg"
+                                val isoDur = vDetails.optString("duration", "")
+                                val tagsCount = vSnip.optJSONArray("tags")?.length() ?: 0
+                                val descLen = vSnip.optString("description", "").trim().length
+                                ChannelUploadedVideoSnapshot(
+                                    videoId = vid,
+                                    title = unescapeHtml(vSnip.optString("title", "")),
+                                    viewCount = vStats.optLong("viewCount", 0L),
+                                    likeCount = vStats.optLong("likeCount", 0L),
+                                    commentCount = vStats.optLong("commentCount", 0L),
+                                    durationSeconds = Formatters.parseIsoDurationSeconds(isoDur),
+                                    publishedAtIso = vSnip.optString("publishedAt", ""),
+                                    thumbnailUrl = vThumb,
+                                    tagsCount = tagsCount,
+                                    descriptionLength = descLen,
+                                )
+                            }.sortedByDescending { it.publishedAtIso }
+                        }
+                    }
+                } else {
+                    emptyList()
+                }
+
+                Result.success(
+                    ChannelDiagnosticSnapshot(
+                        channelId = channelId,
+                        title = unescapeHtml(snippet.optString("title", "")),
+                        handle = snippet.optString("customUrl", "").removePrefix("@"),
+                        description = snippet.optString("description", ""),
+                        countryCode = snippet.optString("country", "").uppercase(),
+                        subscriberCount = stats.optLong("subscriberCount", 0L),
+                        totalViewCount = stats.optLong("viewCount", 0L),
+                        totalVideoCount = stats.optLong("videoCount", 0L),
+                        thumbnailUrl = thumb,
+                        recentVideos = recentVideos,
+                    )
+                )
+            } catch (e: IOException) {
+                Log.e(TAG, "Network error in channel diagnostic", e)
+                Result.failure(e)
+            } catch (e: Exception) {
+                Log.e(TAG, "Failed channel diagnostic lookup", e)
+                Result.failure(e)
+            }
+        }
 
     private fun parseYouTubeErrorMessage(body: String): String {
         return try {
