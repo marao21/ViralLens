@@ -1,0 +1,17 @@
+node_modules/
+dist/
+out/
+*.log
+
+# gerados a partir de build/icon.svg
+build/icon.ico
+build/icon.png
+renderer/logo.svg
+
+# o rea-video e um clone; cada maquina faz o seu
+vendor/rea-video/
+
+# binarios de terceiros embutidos no .exe; cada maquina copia os seus
+vendor/ffmpeg/
+vendor/hyperframes/
+dist-novo/

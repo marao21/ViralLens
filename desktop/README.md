@@ -1,0 +1,408 @@
+# ViralLens
+
+Laboratório de viralização do YouTube, para Windows. Acha o que estourou, mostra **por que**
+estourou e diz **como refazer** — com os números reais da plataforma e a leitura de uma IA.
+
+Versão de PC do app Android de mesmo nome.
+
+## O que é medido e o que é leitura da IA
+
+Essa separação é o coração do app. Ela aparece na tela, não só aqui.
+
+**Medido** — vem da API do YouTube, é número, não opinião:
+
+| O quê | De onde | Custo em cota |
+|---|---|---|
+| Views, curtidas, comentários, duração, data | `videos.list` | 1 por página de 50 |
+| Inscritos do canal, país | `channels.list` | 1 |
+| Mediana real dos últimos 30 vídeos do canal | `playlistItems` + `videos` | 3 |
+| Quantos dos recentes bateram 2x a mediana | o mesmo | — |
+| Os comentários mais curtidos, com autor e likes | `commentThreads.list` | 1 |
+| Quem já faz isso no Brasil | `search.list` | 101 |
+| A thumbnail em si, que vai junto no prompt | `i.ytimg.com` | 0 |
+
+**Leitura da IA** — interpretação em cima desses dados, apresentada como tal:
+as seis notas dos pilares, os gatilhos, o gancho, a retenção, o plano Brasil,
+o manual de ângulo e a nota de CTR.
+
+**Por que não existe 100%.** O YouTube não publica retenção nem CTR de canal
+alheio — nem no Studio de terceiros, nem na API. Qualquer app que mostre esses
+dois como dado está estimando. Aqui eles aparecem como estimativa, com o aviso
+na própria seção. O que dá para fazer, e é o que foi feito, é empurrar o máximo
+de coisa para o lado medido: a mediana do canal em vez de "parece que explodiu",
+os comentários reais em vez de "o público deve ter gostado", a concorrência
+brasileira real em vez de "o nicho parece livre".
+
+**Dois cortes que o app faz e o original não fazia:**
+
+- **Anúncio pago fora do ranking.** Vídeo com 200 mil views ou mais e menos de
+  0,05% de engajamento é tráfego comprado, não viral. Medido num caso real:
+  44,1 milhões de views com 4 curtidas, contra 0,349%–1,362% nos orgânicos.
+- **Base oculta não vira outlier.** Canal que esconde os inscritos aparece como
+  "base oculta", não como "24608x a base".
+
+## As três telas
+
+### Explorar
+O feed do que está estourando agora, com filtros por nicho, país, duração, tamanho do canal
+e views mínimas. Cada vídeo vem com:
+
+- **multiplicador** — quantas vezes o vídeo passou do tamanho do canal (`views ÷ inscritos`).
+  Canal que esconde o número de inscritos aparece como *base oculta*, não como um número inventado;
+- **chance ao recriar** — nota de 0 a 100 do app, misturando o multiplicador, o tamanho do
+  canal, a velocidade, o engajamento, o formato e o frescor;
+- **velocidade** — views por hora desde que subiu;
+- **engajamento** — `(likes + comentários) ÷ views`;
+- **explosão fora da bolha** — quando o vídeo passou de 10× a própria base de inscritos.
+
+O card *Qual recriar agora?* pega esse ranking e pede à IA o vídeo número 1 e o ângulo vencedor,
+com títulos prontos e o primeiro passo.
+
+O card *O que está viralizando por nicho* lê os vídeos da tela e extrai as fórmulas que se
+repetem, os padrões de título, o que já saturou e onde ainda tem brecha.
+
+**De onde vêm os vídeos.** São duas fontes, nessa ordem. A lista de *em alta* de cada país e
+categoria custa 1 de cota por página de 50, mas é rasa; o app varre todas as combinações em
+paralelo, o que já rende mais de mil vídeos para um país. Quando isso não enche, ele passa a
+vasculhar o catálogo por views, que é fundo de verdade mas custa 100 por página — e aí respeita
+o *orçamento de cota por busca* que você definiu. O rodapé do feed tem *Carregar mais* e
+*Busca profunda* para cavar além.
+
+**O que o app joga fora sozinho.** Anúncio pago comprado em massa — milhões de views com quase
+nenhum like — sai do feed, e o rodapé diz quantos saíram. O corte é em 0,05% de engajamento
+acima de 200 mil views; nos testes, anúncios ficaram em 0,00% e vídeo orgânico entre 0,3% e 1,4%.
+Escolher um país também filtra por idioma, senão "Brasil" vem cheio de vídeo em tailandês.
+
+### Analisar
+Cola o link de um vídeo e sai a autópsia: o veredito do que puxou, os gatilhos com peso, a
+nota do título, quem assistiu, se a janela ainda está aberta, os riscos — e o plano de refazer
+com ângulo, títulos, thumb, primeiros 15 segundos e estrutura.
+
+Logo abaixo tem a **autópsia profunda**: o app baixa o vídeo e quebra ele cena a cena com o
+[rea-video](https://github.com/JuneYaooo/rea-video) — o que foi filmado, o que é IA, o que é
+render de código, onde estão os cortes, como a trilha foi montada — e junta isso com os números
+para dizer o que é obrigatório copiar e o que é só enfeite.
+
+### Salvos
+Os vídeos que você guardou e as autópsias profundas já rodadas, com o relatório e o `VIDEO.md`
+de cada uma.
+
+## O que você precisa
+
+| | Para quê | Onde pegar |
+|---|---|---|
+| **Chave da YouTube Data API v3** | o feed e os números | [console.cloud.google.com](https://console.cloud.google.com/apis/library/youtube.googleapis.com) |
+| **Uma IA qualquer** | as autópsias e os ângulos | tem opção grátis, veja abaixo |
+| Python 3.10+ e ffmpeg | só para a autópsia profunda | python.org e ffmpeg.org |
+
+As chaves vão em *Configurações* e ficam só na sua máquina. Para a autópsia profunda, clique
+uma vez em *Preparar ambiente*: ele monta um Python só dele e instala o rea-video e o yt-dlp
+(uns 300 MB, uma vez só).
+
+### Qual IA usar
+
+O app fala com treze provedores e pergunta a cada um quais modelos ele tem agora, então nada
+fica desatualizado. Grátis de verdade:
+
+| Provedor | Como é grátis |
+|---|---|
+| **Google Gemini** | camada gratuita generosa, mesma chave do AI Studio |
+| **Groq** | camada gratuita, e é o mais rápido de todos |
+| **Cerebras** | camada gratuita com modelos abertos |
+| **OpenRouter** | os modelos terminados em `:free` não cobram |
+| **Ollama** e **LM Studio** | rodam no seu próprio PC, sem chave e sem internet |
+
+Pagos: OpenAI, Claude, DeepSeek, Mistral, xAI, Together — e *Outro*, para qualquer endereço
+que fale o dialeto da OpenAI.
+
+### Sobre a cota do YouTube
+
+A chave tem 10.000 unidades por dia, e o YouTube ainda limita as buscas no catálogo à parte.
+Uma recarga normal do feed custa dezenas de unidades; uma busca funda custa centenas. Quando a
+cota acaba, o app diz isso na cara em vez de voltar vazio — e ela volta à meia-noite no horário
+do Pacífico.
+
+## Onde ficam as coisas
+
+| O quê | Onde |
+|---|---|
+| Chaves e filtros | `%APPDATA%\virallens\prefs.json` |
+| Salvos | `%APPDATA%\virallens\salvos.json` |
+| Autópsias profundas | `%APPDATA%\virallens\analises\` |
+| Cache das respostas da IA | `%APPDATA%\virallens\cache-ia.json` |
+| Ambiente Python | `%APPDATA%\virallens\venv\` |
+
+## Desenvolvimento
+
+```powershell
+npm install
+npm run vendor   # clona o rea-video em vendor/
+npm run icon     # gera build/icon.ico a partir de build/icon.svg
+npm start        # abre o app
+npm run dist     # gera o instalador e o portátil em dist/
+```
+
+```
+main/main.js      processo principal: IPC, ambiente, roda o Python
+main/youtube.js   YouTube Data API v3 e o cálculo das métricas
+main/ia.js        a porta única para todas as IAs, e as quatro análises
+main/preload.js   ponte segura para a interface
+renderer/         a interface (HTML, CSS, JS puro, sem framework)
+vendor/rea-video/ o motor da autópsia profunda (clone)
+build/icon.svg    o ícone, fonte de tudo que o make-icon.js gera
+```
+
+Para fotografar uma tela sem abrir a mão: `VIRALLENS_SHOT=saida.png VIRALLENS_SHOT_ABA=config npx electron .`
+
+## Uma ressalva honesta
+
+**Chance ao recriar** e o multiplicador são contas deste app em cima dos dados públicos da
+YouTube Data API — não são números oficiais do YouTube. O corte de anúncio pago é um palpite
+calibrado, não um dado da plataforma: pode errar nos dois sentidos. As leituras de IA são
+palpite do modelo, não medição. Use como bússola, não como laudo.
+
+## Licença
+
+Interface: MIT. O motor da autópsia profunda (rea-video) é Apache-2.0 e mantém a licença dele.
+
+## Produzir: vídeo feito em código, no seu PC
+
+A aba **Produzir** renderiza vídeo sem GPU e sem modelo pago. O HyperFrames desenha
+os quadros num navegador (Chrome, ou o Edge que já vem no Windows) e o ffmpeg fecha
+o arquivo. Tudo na CPU.
+
+O que vai embutido no instalador:
+
+| Peça | Para quê |
+|---|---|
+| `rea_video` | a perícia cena a cena |
+| `ffmpeg` + `ffprobe` | abrir e fechar vídeo; o rea-video também usa |
+| `hyperframes` | o motor de render |
+
+O Node que o HyperFrames exige (≥ 22.19) vem do próprio Electron, rodado como Node
+puro. **Ninguém precisa instalar Node.** O que ainda é montado na primeira execução
+é só o ambiente Python (`%APPDATA%\virallens\venv`), porque venv não é relocável.
+
+### A ponte entre medir e produzir
+
+Na lista de autópsias profundas, o botão **Produzir** abre um projeto já com
+`ritmo.json` dentro: os cortes medidos com início, fim e duração, a média por corte,
+o BPM, se os cortes batem no tempo da música, e a contagem de legendas. Se a autópsia
+extraiu legendas, elas vão junto como `legendas-do-original.srt`.
+
+Só o medido entra nesse arquivo. Nada de leitura da IA e nada de conteúdo do original:
+o que se aproveita é o esqueleto que prendeu a atenção, e o conteúdo é seu.
+
+### O que isso não faz
+
+Não gera filmagem. Nada de pessoa falando, cena gravada ou vídeo de IA — isso exige
+modelo de vídeo pago (via `capsule-cinema`, que não vai embutido). A rota que funciona
+aqui é a das cenas que o rea-video classifica como `code_render` e `still_motion`:
+motion graphics, texto animado, gráfico, cartela e foto com movimento.
+
+### Quanto demora
+
+Medido nesta máquina (i3-3220, 8 GB, sem GPU utilizável): **10 segundos de vídeo
+vertical 1080×1920 em 43 segundos**, com render por software. O app limita quantos
+navegadores abrem ao mesmo tempo pela RAM e pelos núcleos disponíveis, porque cada
+um come cerca de 256 MB.
+
+## De onde vêm os vídeos, e quanto custa cada um
+
+A YouTube Data API cobra por chamada, e os preços não são parecidos:
+
+| fonte | chamadas | custo por 50 vídeos |
+|---|---|---|
+| em alta (`videos.list?chart`) | 1 | **1** |
+| acervo de um canal (`playlistItems` + `videos`) | 2 | **2** |
+| busca no catálogo (`search` + `videos`) | 2 | **101** |
+
+Buscar é cinquenta vezes mais caro que varrer o acervo de um canal — e não traz
+cinquenta vezes mais. Por isso a ordem das fontes é esta:
+
+1. **em alta** — barato e imediato, mas é um poço raso
+2. **acervo dos canais que apareceram** — barato e fundo; quem estourou uma vez
+   costuma ter mais de onde veio
+3. **busca no catálogo** — só se ainda faltar, e no máximo 6 páginas por
+   pesquisa; é a única fonte que alcança canal que nunca apareceu em alta
+4. **acervo dos canais que a busca revelou** — já que se pagou caro por
+   descobri-los, varrer o que vieram trazendo custa 2
+
+Até a versão anterior a busca cara vinha em segundo lugar e gastava o orçamento
+antes de as fontes baratas terem chance. Medido num feed simulado, com as mesmas
+regras de preço da API de verdade:
+
+| situação | antes | agora | vídeos |
+|---|---|---|---|
+| feed cheio | 1084 | **78** | 410 → 425 |
+| feed magro | 1156 | **824** | 282 → 422 |
+| repetir a mesma pesquisa | 1156 | **100** | igual |
+
+### O feed fica guardado
+
+O resultado da busca é gravado em `feeds.json`, por combinação de filtros (até 8
+combinações, as mais recentes). Com isso:
+
+- **abrir o app não custa cota** — o último feed volta para a tela como estava
+- **trocar de nicho e voltar não custa cota** — cada combinação tem o seu
+- **"Carregar mais" continua de onde parou**, mesmo depois de fechar o app
+- **só "Recarregar" vai à rede**, e é o único botão que gasta
+
+O guardado não vence. Quem decide quando o feed está velho é você: o rodapé diz
+a idade dele ("guardado há 3 h") e o botão está ali do lado.
+
+### O que mais fica guardado
+
+As respostas ficam em `cache-youtube.json`, dentro da pasta de dados do app, com
+prazo por rota: em alta 3 h, acervo de canal 6 h, dados de canal 12 h, busca 12 h.
+Só a chamada que de fato sai para a rede desconta cota — repetir a mesma pesquisa,
+ou clicar duas vezes em "parecidos" no mesmo vídeo, não custa nada.
+
+Vídeo por id não é guardado de propósito: custa 1 de cota por 50, quase nunca se
+repete, e guardar só incharia o arquivo.
+
+## Painel do nicho: só o que foi contado
+
+No Explorar, embaixo do diagnóstico por nicho. **Não passa por IA e não gasta
+cota nenhuma**: conta os vídeos que o feed já baixou. A mesma resposta da API
+que o app já pagava e jogava fora agora é guardada — tag, legenda, forma da
+descrição, data e hora exata, idade do canal.
+
+Ele responde, com número contado, não com palpite:
+
+- **Quanto é preciso estourar aqui** — quantos passaram de 10x os próprios
+  inscritos, e quantos bateram 3x a mediana do próprio canal
+- **A duração que paga** — por faixa, quantos vídeos existem, quantos estão no
+  topo, e a *concentração*: de cada 100 vídeos daquela duração, quantos
+  estouraram
+- **Quando os que estouraram subiram**, em horário de Brasília, pela data real
+  de publicação
+- **A forma do título** — caracteres, palavras, % que começa com número, %
+  com pergunta, % com CAIXA ALTA, % com dois-pontos, sempre comparando quem
+  estourou com o resto
+- **As palavras e duplas** que se repetem nos títulos do topo
+- **As tags** que aparecem mais no topo do que no resto, com a diferença
+- **Legenda e capítulos**, topo contra resto
+- **Os canais do topo** — vídeos por mês e idade do canal
+
+Cada linha diz quantos vídeos a sustentam. Faixa com menos de 3 vídeos não
+aparece, e tag que só apareceu uma vez não entra.
+
+### Por que isso vale mais que a nota da IA
+
+Numa medição real de 1.187 vídeos em alta no Brasil, o painel mostrou que quem
+estourou usa **menos** CAIXA ALTA no título (32,9% contra 58,6%) e tem **menos**
+capítulos na descrição (1,3% contra 2,4%). As duas coisas são o contrário do que
+todo mundo repete. Nenhuma IA ia dizer isso — ela repetiria o conselho de
+sempre. A contagem não tem opinião.
+
+### O limite, dito na própria tela
+
+Isto descreve **quem já ganhou**. É amostra enviesada por construção: vídeo que
+ninguém viu não entra em lista nenhuma. Vídeo publicado às 19h não ganhou por
+causa das 19h. Serve para estreitar escolha, não para prometer resultado — e o
+app escreve isso embaixo do painel, não no rodapé em letra miúda.
+
+### A hora de postar deixou de ser inventada
+
+O card de cortes para Shorts dava horário vindo do modelo, que chutava "pico
+padrão do público brasileiro". Agora, quando o feed tem base, a janela sai
+medida da hora real em que os vídeos que estouraram foram publicados, e o card
+diz **em quantos vídeos** ela foi medida. Sem base, ele continua dando o palpite
+— mas em cima, com o título "Horários supostos pela IA — não medidos", e em
+amarelo.
+
+## Os cards que vieram do app Android
+
+Portados de `marao21/ViralLens` (Kotlin) com os mesmos pedidos à IA, os mesmos
+campos e as mesmas contas. Nenhum deles foi reconstruído por print.
+
+| card | onde está | o que custa de cota |
+|---|---|---|
+| Diagnóstico do canal inteiro | Analisar, no topo | 3 |
+| Virais para o meu canal | Explorar | 3 |
+| Auditor do meu vídeo (ffprobe + 12 quadros) | Analisar | 0 |
+| Auditor de capa | Analisar | 0 |
+| Teste A/B de capas e títulos | Analisar | 0 |
+| Prints do YouTube Studio | Analisar | 0 |
+| Cortes para Shorts + horários de Brasília | Analisar, com um vídeo aberto | 1 |
+| Kit de publicação + `.srt` | dentro do dossiê | 0 |
+| Estúdio de capas | dentro do dossiê | 0 |
+| Antes de publicar | dentro do dossiê | 0 |
+| Identidade do canal | Configurações | 0 |
+
+### As contas são nossas, não do modelo
+
+O `ScoringMath.kt` do app Android calcula a nota a partir dos pilares. Aqui era
+o modelo que chutava o número do topo, e dava para ver 95 em cima com barras de
+57 embaixo. Agora:
+
+```
+nota viral   = gancho·0,20 + capa·0,18 + título·0,17
+             + emoção·0,15 + retenção·0,18 + compartilhamento·0,12
+nota de clique = curiosidade·0,35 + clareza·0,40 + emoção·0,25
+```
+
+O rótulo sai da nota, sempre: Fenômeno Viral a partir de 88, Explosão de
+Alcance a partir de 74, Alta Tração a partir de 58, Crescimento Sólido abaixo
+disso. O mesmo vale para o veredito de clique, o de oceano azul, a saúde do
+canal e a vencedora do teste A/B.
+
+### O semáforo do seu vídeo
+
+No auditor do seu arquivo e na auditoria antes de publicar:
+
+- **65% ou mais** → PODE POSTAR ASSIM. O que vem depois é polimento.
+- **48% a 64%** → AJUSTE RÁPIDO. Resolve no editor, sem regravar.
+- **abaixo de 48%** → REFAZER. Só aqui o app fala em gravar de novo.
+
+### Sem chave, o app ainda abre o vídeo
+
+Link colado sem chave da YouTube Data API, com a cota estourada ou com a chave
+recusada: o app cai no oEmbed público, que não custa nada e traz título, canal
+e capa. A ficha diz, com todas as letras, que os números não vieram.
+
+### O que precisa enxergar
+
+Auditor de capa, teste A/B e prints do Studio dependem de o modelo OLHAR a
+imagem. Se o provedor escolhido for cego, o app usa o Gemini, se houver chave,
+e avisa na tela quem olhou. Sem ninguém que enxergue, o card recusa em vez de
+descrever uma imagem que não viu.
+
+### O que ficou de fora, de propósito
+
+O app Android manda o arquivo inteiro para a IA quando o vídeo tem até 14 MB,
+e aí ela também ouve o áudio. Aqui vão 12 quadros em qualquer tamanho de
+arquivo, porque mandar vídeo inteiro só funciona no Gemini e o app fala com
+treze provedores. A nota de áudio, então, sai do que o ffprobe mediu (existe
+faixa, qual codec) e do roteiro colado, não da escuta.
+
+## O teto de cota do YouTube
+
+A chave tem 10.000 unidades por dia e zera à meia-noite no **horário do Pacífico**
+(cerca de 5h da manhã no Brasil). Antes, o `orcamento` limitava só uma busca: três
+buscas de 3.000 e o dia acabava. Agora existe um registro diário em
+`%APPDATA%\virallens\cota.json`, com o dia contado no fuso do Pacífico.
+
+| Ajuste | Padrão | Para quê |
+|---|---|---|
+| `cotaDiaria` | 10.000 | o teto do dia inteiro |
+| `reservaDeCota` | 1.000 | guardado para análise de vídeo, que custa pouco mas não pode ficar sem |
+| `orcamento` | 1.500 | o máximo de uma busca só |
+| `canaisPorVez` | 60 | quantos canais a fase do acervo varre por clique |
+
+O orçamento de cada busca é o **menor** entre o pedido e o que ainda sobrou do dia.
+Chamada cara (busca, parecidos, concorrentes: 100+ cada) não encosta na reserva;
+chamada barata (abrir um vídeo, ler comentários, histórico do canal) pode usá-la.
+
+O custo de uma página de busca é cobrado **antes** da chamada e uma vez por tentativa.
+As frentes de busca correm em paralelo: se o custo só entrasse depois, todas passariam
+na conferência ao mesmo tempo e o teto estouraria pelo número de frentes. O registro
+prefere contar a mais do que a menos, porque contar a menos fura o teto.
+
+Medido: com orçamento de 150, uma busca gastou **76** e trouxe **1.037 vídeos** — as
+fontes baratas ("em alta" custa 1 por 50 vídeos, o acervo dos canais custa 2 por 50)
+fazem quase todo o trabalho; só `search.list` custa 100 por página.
+
+**Limite honesto:** o registro só conhece o que passou por este app, neste perfil. Se a
+mesma chave for usada em outro lugar, o número daqui fica menor que o real.

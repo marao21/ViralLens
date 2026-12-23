@@ -1,0 +1,103 @@
+{
+  "name": "virallens",
+  "version": "1.0.0",
+  "description": "ViralLens - engenharia reversa de videos virais, cena a cena",
+  "main": "main/main.js",
+  "author": "marao21",
+  "license": "MIT",
+  "private": true,
+  "scripts": {
+    "start": "electron .",
+    "vendor": "node scripts/get-rea.js",
+    "icon": "node scripts/make-icon.js",
+    "pack": "electron-builder --win --dir",
+    "dist": "npm run icon && electron-builder --win"
+  },
+  "devDependencies": {
+    "electron": "^38.8.6",
+    "electron-builder": "^26.18.0",
+    "png-to-ico": "^2.1.8",
+    "sharp": "^0.33.5"
+  },
+  "build": {
+    "appId": "com.marao21.virallens",
+    "productName": "ViralLens",
+    "copyright": "Copyright (c) 2026 marao21",
+    "directories": {
+      "output": "dist",
+      "buildResources": "build"
+    },
+    "files": [
+      "main/**/*",
+      "renderer/**/*",
+      "package.json"
+    ],
+    "extraResources": [
+      {
+        "from": "vendor/rea-video",
+        "to": "rea-video",
+        "filter": [
+          "rea_video/**/*",
+          "pyproject.toml",
+          "README.md",
+          "LICENSE",
+          "NOTICE",
+          "!**/__pycache__/**"
+        ]
+      },
+      {
+        "from": "vendor/ffmpeg",
+        "to": "ffmpeg",
+        "filter": [
+          "*.exe"
+        ]
+      },
+      {
+        "from": "vendor/hyperframes",
+        "to": "hyperframes",
+        "filter": [
+          "**/*",
+          "!node_modules/**",
+          "!**/*.map"
+        ]
+      },
+      {
+        "from": "vendor/hyperframes/node_modules",
+        "to": "hyperframes/node_modules",
+        "filter": [
+          "**/*",
+          "!**/*.map"
+        ]
+      }
+    ],
+    "win": {
+      "icon": "build/icon.ico",
+      "target": [
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        },
+        {
+          "target": "portable",
+          "arch": [
+            "x64"
+          ]
+        }
+      ]
+    },
+    "nsis": {
+      "oneClick": false,
+      "perMachine": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "shortcutName": "ViralLens",
+      "artifactName": "ViralLens-Setup-${version}.${ext}"
+    },
+    "portable": {
+      "artifactName": "ViralLens-portatil-${version}.${ext}"
+    }
+  }
+}

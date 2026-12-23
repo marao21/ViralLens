@@ -1,0 +1,473 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta http-equiv="Content-Security-Policy"
+        content="default-src 'self'; img-src 'self' data: file: https://i.ytimg.com https://yt3.ggpht.com; style-src 'self' 'unsafe-inline'; script-src 'self';">
+  <title>ViralLens</title>
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+
+<aside class="rail">
+  <div class="rail-marca">
+    <img src="logo.svg" alt="">
+    <div>
+      <strong>ViralLens</strong>
+      <span>laboratório de viralização</span>
+    </div>
+  </div>
+
+  <nav class="rail-nav">
+    <button class="aba ativa" data-aba="explorar"><i class="ic ic-bussola"></i>Explorar</button>
+    <button class="aba" data-aba="analisar"><i class="ic ic-lampada"></i>Analisar</button>
+    <button class="aba" data-aba="salvos"><i class="ic ic-marca"></i>Salvos</button>
+  </nav>
+
+  <div class="rail-rodape">
+    <button class="aba" data-aba="produzir"><i class="ic ic-lampada"></i>Produzir</button>
+    <button class="aba" data-aba="config"><i class="ic ic-engrenagem"></i>Configurações</button>
+    <p id="rail-estado" class="rail-estado"></p>
+  </div>
+</aside>
+
+<main>
+
+<!-- ======================================================== EXPLORAR === -->
+<section id="painel-explorar" class="painel ativo">
+
+  <div class="cabeca-linha">
+    <span class="chip-lab">Laboratório de viralização</span>
+    <div id="cota-medidor" class="cota-medidor oculto" title="cota da sua chave do YouTube hoje">
+      <span id="cota-texto" class="cota-texto"></span>
+      <span class="cota-trilho"><span id="cota-barra" class="cota-barra"></span></span>
+    </div>
+    <label class="seletor-pais">
+      <select id="sel-pais"></select>
+    </label>
+  </div>
+
+  <div class="hero">
+    <h1>Por que esse vídeo explodiu?</h1>
+    <p>Qualquer nicho. Dados reais + autópsia profunda com IA.</p>
+    <button id="btn-hero-link" class="botao-vermelho grande">Analisar link do YouTube</button>
+  </div>
+
+  <button id="card-nicho" class="cartao-acao">
+    <span class="cartao-acao-icone">◎</span>
+    <span class="cartao-acao-corpo">
+      <strong>O que está viralizando por nicho</strong>
+      <em>Peça um diagnóstico rápido das fórmulas que dominam qualquer nicho agora.</em>
+    </span>
+    <span class="cartao-acao-brilho">✦</span>
+  </button>
+
+  <div id="caixa-nicho" class="cartao oculto"></div>
+
+  <button id="card-painel" class="cartao-acao">
+    <span class="cartao-acao-icone">⌸</span>
+    <span class="cartao-acao-corpo">
+      <strong>Painel do nicho — só o que foi contado</strong>
+      <em>Duração que paga, hora real de quem estourou, forma do título, tags, legenda e capítulos. Sem IA e sem gastar cota: só conta o que o feed já baixou.</em>
+    </span>
+    <span class="cartao-acao-brilho">∑</span>
+  </button>
+
+  <div id="caixa-painel" class="cartao oculto"></div>
+
+  <div id="cartao-meu-canal" class="cartao">
+    <div class="cartao-cabeca">
+      <div>
+        <h3>Virais para o meu canal</h3>
+        <p class="ajuda">Cole o @ do seu canal. O app lê seus últimos vídeos, descobre em que prateleira você vive e ajusta o feed para aí. Custa 3 de cota.</p>
+      </div>
+      <button id="btn-meu-canal" class="botao-agua">Achar o meu nicho</button>
+    </div>
+    <div class="campo-linha">
+      <input id="campo-meu-canal" type="text" placeholder="@seucanal ou o link do seu canal">
+    </div>
+    <div id="meu-canal-saida" class="oculto"></div>
+  </div>
+
+  <div class="secao-titulo">
+    <div>
+      <h2>Em alta agora</h2>
+      <p id="resumo-filtros" class="resumo"></p>
+    </div>
+    <button id="btn-recarregar" class="botao-icone" title="Recarregar">⟳</button>
+  </div>
+
+  <div class="filtros">
+    <div class="filtro-linha" id="f-nicho" data-cor="vermelho"></div>
+    <div class="filtro-linha" id="f-duracao" data-cor="ouro"></div>
+    <div class="filtro-linha" id="f-canal" data-cor="verde"></div>
+    <div class="filtro-linha" id="f-views" data-cor="vinho"></div>
+    <div class="filtro-linha" id="f-ordem" data-cor="agua"></div>
+    <div class="filtro-linha" id="f-dias" data-cor="roxo"></div>
+  </div>
+
+  <div id="cartao-recriar" class="cartao-recriar oculto">
+    <div class="recriar-cabeca">
+      <span class="recriar-icone">🏆</span>
+      <div>
+        <strong>Qual recriar agora?</strong>
+        <em>Elege o vídeo com maior chance de viralizar e o ângulo vencedor.</em>
+      </div>
+    </div>
+    <div id="recriar-previa" class="recriar-previa"></div>
+    <button id="btn-angulo" class="botao-agua">Descobrir #1 e ângulo vencedor</button>
+    <div id="recriar-saida" class="recriar-saida oculto"></div>
+  </div>
+
+  <div id="aviso-explorar" class="aviso oculto"></div>
+  <div id="carregando" class="carregando oculto"><span></span><em id="carregando-texto">procurando o que estourou...</em></div>
+  <div id="lista-videos" class="grade"></div>
+
+  <div id="rodape-feed" class="rodape-feed oculto">
+    <p id="contagem" class="resumo"></p>
+    <div class="acoes">
+      <button id="btn-mais" class="botao-secundario">Carregar mais</button>
+      <button id="btn-fundo" class="botao-pequeno">Busca profunda no catálogo</button>
+    </div>
+    <p class="resumo" id="nota-quota"></p>
+  </div>
+
+</section>
+
+<!-- ======================================================== ANALISAR === -->
+<section id="painel-analisar" class="painel">
+
+  <div class="hero compacto">
+    <h1>Autópsia de um vídeo</h1>
+    <p>Cole o link e descubra o que puxou — e como refazer.</p>
+    <div class="linha-link">
+      <input id="campo-link" type="text" placeholder="https://www.youtube.com/watch?v=...">
+      <button id="btn-analisar" class="botao-vermelho">Analisar</button>
+    </div>
+  </div>
+
+  <div id="aviso-analisar" class="aviso oculto"></div>
+
+  <div id="cartao-canal" class="cartao">
+    <div class="cartao-cabeca">
+      <div>
+        <h3>Diagnóstico do canal inteiro</h3>
+        <p class="ajuda">Cole o @ do canal, o link dele ou o link de um vídeo seu. Lê os últimos 25 vídeos, compara Shorts com longos e devolve a nota, os erros por gravidade e o plano de 7 dias. Custa 3 de cota.</p>
+      </div>
+      <button id="btn-canal" class="botao-agua">Diagnosticar</button>
+    </div>
+    <div class="campo-linha">
+      <input id="campo-canal" type="text" placeholder="@seucanal, youtube.com/@seucanal ou o link de um vídeo seu">
+    </div>
+    <div id="canal-saida" class="oculto"></div>
+  </div>
+  <div id="ficha" class="oculto"></div>
+  <div id="dossie" class="oculto"></div>
+
+  <div id="cartao-cortes" class="cartao oculto">
+    <div class="cartao-cabeca">
+      <div>
+        <h3>Cortes ideais para Shorts</h3>
+        <p class="ajuda">De 2 a 5 trechos com início e fim, o gancho dos três primeiros segundos e a hora de postar em Brasília. Lê os capítulos da descrição e os minutos que o público citou nos comentários.</p>
+      </div>
+      <button id="btn-cortes" class="botao-agua">Achar os cortes</button>
+    </div>
+    <div class="linha-cortes">
+      <label for="qtd-cortes">Quantos cortes</label>
+      <select id="qtd-cortes">
+        <option value="2">2</option>
+        <option value="3">3</option>
+        <option value="4" selected>4</option>
+        <option value="5">5</option>
+      </select>
+      <span class="ajuda">Custa 1 de cota para ler os comentários, e nada se eles já tiverem sido lidos.</span>
+    </div>
+    <details class="roteiro-opcional">
+      <summary>Colar o roteiro ou a legenda (opcional, deixa os segundos exatos)</summary>
+      <textarea id="roteiro-cortes" rows="5" placeholder="Cole aqui a fala do vídeo, de preferência com os tempos. Sem isso os cortes continuam saindo, só que por leitura da estrutura."></textarea>
+    </details>
+    <div id="cortes-saida" class="oculto"></div>
+  </div>
+
+  <div id="cartao-meu-video" class="cartao">
+    <div class="cartao-cabeca">
+      <div>
+        <h3>Auditor do meu vídeo</h3>
+        <p class="ajuda">Escolha o arquivo que você gravou, em qualquer formato. O app mede com ffprobe, tira 12 quadros reais com foco nos 15 primeiros segundos e devolve o semáforo: postar assim, ajuste rápido ou refazer. O vídeo não sai da sua máquina a não ser dentro do pedido à IA.</p>
+      </div>
+      <button id="btn-meu-video" class="botao-agua" disabled>Auditar o vídeo</button>
+    </div>
+    <label class="solta-imagem" for="arq-video">
+      <input type="file" id="arq-video" accept="video/*,.mkv,.avi,.flv,.wmv,.ts,.m2ts,.vob,.asf,.f4v" hidden>
+      <span id="texto-video">Clique para escolher o vídeo</span>
+    </label>
+    <div id="ficha-video" class="oculto"></div>
+    <div class="campo-linha">
+      <input id="campo-video-titulo" type="text" placeholder="Título planejado (opcional)">
+    </div>
+    <div class="campo-linha">
+      <input id="campo-video-canais" type="text" placeholder="Canais usados ou mencionados: @canal1, @canal2 (opcional)">
+    </div>
+    <details class="roteiro-opcional">
+      <summary>Colar a fala ou o roteiro (opcional, deixa a leitura bem mais exata)</summary>
+      <textarea id="roteiro-video" rows="5" placeholder="Cole aqui o que é falado no vídeo."></textarea>
+    </details>
+    <p id="video-andando" class="ajuda oculto"></p>
+    <div id="video-saida" class="oculto"></div>
+  </div>
+
+  <div id="cartao-capa" class="cartao">
+    <div class="cartao-cabeca">
+      <div>
+        <h3>Auditor de capa</h3>
+        <p class="ajuda">Suba a capa de verdade. A IA olha ela como o feed do celular mostra: contraste, texto legível, foco e o canto onde o YouTube carimba a duração. Não gasta cota do YouTube.</p>
+      </div>
+      <button id="btn-capa" class="botao-agua" disabled>Auditar a capa</button>
+    </div>
+    <div class="escolher-imagem">
+      <label class="solta-imagem" for="arq-capa">
+        <input type="file" id="arq-capa" accept="image/*" hidden>
+        <img id="previa-capa" class="oculto" alt="">
+        <span id="texto-capa">Clique para escolher a imagem da capa</span>
+      </label>
+    </div>
+    <div class="campo-linha">
+      <input id="campo-capa-titulo" type="text" placeholder="Título que vai junto com a capa (opcional)">
+    </div>
+    <div id="capa-saida" class="oculto"></div>
+  </div>
+
+  <div id="cartao-ab" class="cartao">
+    <div class="cartao-cabeca">
+      <div>
+        <h3>Teste A/B de capas e títulos</h3>
+        <p class="ajuda">Duas capas com dois títulos, brigando no mesmo feed. A vencedora sai da nota, não do humor do modelo.</p>
+      </div>
+      <button id="btn-ab" class="botao-agua" disabled>Comparar</button>
+    </div>
+    <div class="escolher-imagem dupla">
+      <div>
+        <label class="solta-imagem" for="arq-a">
+          <input type="file" id="arq-a" accept="image/*" hidden>
+          <img id="previa-a" class="oculto" alt="">
+          <span id="texto-a">Capa A</span>
+        </label>
+        <input id="campo-titulo-a" type="text" placeholder="Título A">
+      </div>
+      <div>
+        <label class="solta-imagem" for="arq-b">
+          <input type="file" id="arq-b" accept="image/*" hidden>
+          <img id="previa-b" class="oculto" alt="">
+          <span id="texto-b">Capa B</span>
+        </label>
+        <input id="campo-titulo-b" type="text" placeholder="Título B">
+      </div>
+    </div>
+    <div id="ab-saida" class="oculto"></div>
+  </div>
+
+  <div id="cartao-studio" class="cartao">
+    <div class="cartao-cabeca">
+      <div>
+        <h3>Prints do YouTube Studio</h3>
+        <p class="ajuda">Até três prints seus. É o único lugar de onde CTR e curva de retenção reais podem sair: a API pública não entrega nenhum dos dois.</p>
+      </div>
+      <button id="btn-studio" class="botao-agua" disabled>Ler os prints</button>
+    </div>
+    <div class="escolher-imagem">
+      <label class="solta-imagem" for="arq-studio">
+        <input type="file" id="arq-studio" accept="image/*" multiple hidden>
+        <span id="texto-studio">Clique para escolher até 3 prints</span>
+      </label>
+      <div id="previa-studio" class="tira-prints"></div>
+    </div>
+    <div class="campo-linha">
+      <input id="campo-studio-contexto" type="text" placeholder="Título do vídeo, nicho e há quanto tempo subiu (opcional)">
+    </div>
+    <div id="studio-saida" class="oculto"></div>
+  </div>
+
+  <div id="cartao-profunda" class="cartao oculto">
+    <div class="cartao-cabeca">
+      <div>
+        <h3>Autópsia profunda, cena a cena</h3>
+        <p class="ajuda">Baixa o vídeo e quebra ele em cenas: o que foi filmado, o que é IA, o que é render de código, onde estão os cortes e como a trilha foi montada. Demora alguns minutos.</p>
+      </div>
+      <button id="btn-profunda" class="botao-agua">Rodar</button>
+    </div>
+    <div id="profunda-progresso" class="oculto">
+      <div class="barra"><div class="barra-fluxo"></div></div>
+      <pre id="log" class="log"></pre>
+      <button id="btn-cancelar-profunda" class="botao-pequeno perigo">Cancelar</button>
+    </div>
+    <div id="profunda-saida" class="oculto"></div>
+  </div>
+
+</section>
+
+<!-- ========================================================== SALVOS === -->
+<section id="painel-salvos" class="painel">
+  <div class="secao-titulo">
+    <div><h2>Salvos</h2><p class="resumo" id="resumo-salvos"></p></div>
+  </div>
+  <div id="lista-salvos" class="grade"></div>
+  <p id="salvos-vazio" class="vazio oculto">Nada salvo ainda. No feed, clique no marcador de um vídeo para guardá-lo aqui.</p>
+
+  <div class="secao-titulo" style="margin-top:34px">
+    <div><h2>Autópsias profundas</h2><p class="resumo">as quebras cena a cena que você já rodou</p></div>
+  </div>
+  <div id="lista-quebras" class="lista"></div>
+  <p id="quebras-vazio" class="vazio oculto">Nenhuma autópsia profunda ainda.</p>
+</section>
+
+<!-- ======================================================== PRODUZIR === -->
+<section id="painel-produzir" class="painel">
+  <div class="secao-titulo">
+    <div>
+      <h2>Produzir</h2>
+      <p class="resumo">vídeo feito em código, aqui no seu PC: motion graphics, texto animado, foto com movimento e legenda. Sem GPU e sem modelo pago.</p>
+    </div>
+    <button id="prod-criar" class="botao-ouro">Novo projeto</button>
+  </div>
+
+  <div id="prod-estado" class="lista"></div>
+
+  <div class="secao-titulo" style="margin-top:28px">
+    <div><h2>Seus projetos</h2><p class="resumo" id="prod-resumo"></p></div>
+    <button id="prod-pasta" class="botao-agua">Abrir a pasta</button>
+  </div>
+  <div id="prod-lista" class="lista"></div>
+  <p id="prod-vazio" class="vazio oculto">Nenhum projeto ainda. Clique em "Novo projeto" para começar.</p>
+
+  <pre id="prod-log" class="log oculto"></pre>
+</section>
+
+<!-- ========================================================== CONFIG === -->
+<section id="painel-config" class="painel">
+
+  <div class="cartao">
+    <h3>YouTube</h3>
+    <p class="ajuda">Sem essa chave não tem feed. Ela fica só na sua máquina, em <code id="caminho-prefs"></code>.</p>
+
+    <label class="campo">
+      <span>Chave da YouTube Data API v3 <a href="#" id="link-yt-console">como pegar</a></span>
+      <div class="campo-linha">
+        <input type="password" id="cfg-youtube" placeholder="AIza...">
+        <button id="btn-testar-yt" class="botao-pequeno">Testar</button>
+      </div>
+      <em id="estado-yt" class="estado"></em>
+    </label>
+
+    <div class="grade-2">
+      <label class="campo">
+        <span>Orçamento de cota por busca</span>
+        <input type="number" id="cfg-orcamento" min="100" max="10000" step="100">
+      </label>
+      <label class="campo">
+        <span>Parar de cavar ao juntar</span>
+        <input type="number" id="cfg-alvo" min="20" max="2000" step="20">
+      </label>
+    </div>
+    <p class="ajuda">
+      A lista de "em alta" é barata mas rasa. Para encher o feed o app vasculha o catálogo,
+      e cada página de busca custa 100 de cota — de 10.000 por dia. Orçamento maior = mais
+      vídeos por busca e menos buscas no dia.
+    </p>
+  </div>
+
+  <div class="cartao">
+    <h3>Identidade do canal</h3>
+    <p class="ajuda">Preenchido uma vez, entra em todo roteiro, título, capa e kit que o app escrever. É o que impede o canal de mudar de voz a cada vídeo. Tudo opcional.</p>
+    <div class="grade-2">
+      <label class="campo"><span>Nome do canal</span><input type="text" id="cfg-id-canal" placeholder="Casos Reais"></label>
+      <label class="campo"><span>Nicho</span><input type="text" id="cfg-id-nicho" placeholder="histórias e mistérios"></label>
+    </div>
+    <div class="grade-2">
+      <label class="campo"><span>Estilo visual fixo</span><input type="text" id="cfg-id-estilo" placeholder="fotos antigas, grão de filme, pouca luz"></label>
+      <label class="campo"><span>Paleta</span><input type="text" id="cfg-id-paleta" placeholder="preto, âmbar e vermelho seco"></label>
+    </div>
+    <label class="campo"><span>Tom de voz e narração</span><input type="text" id="cfg-id-tom" placeholder="grave, lento, sem piada"></label>
+    <label class="campo"><span>Personagens fixos</span><input type="text" id="cfg-id-personagens" placeholder="o narrador nunca aparece; o mascote é uma coruja de papel"></label>
+    <label class="campo"><span>Assinatura de tela final</span><input type="text" id="cfg-id-telafinal" placeholder="logo girando com a pergunta do próximo caso"></label>
+  </div>
+
+  <div class="cartao">
+    <h3>Inteligência artificial</h3>
+    <p class="ajuda">
+      Escolha de quem o app usa a IA para as autópsias. Tem grátis de verdade: Gemini, Groq e
+      Cerebras têm camada gratuita, o OpenRouter tem modelos <code>:free</code>, e Ollama e
+      LM Studio rodam no seu próprio PC sem chave nenhuma.
+    </p>
+
+    <div id="provedores" class="provedores"></div>
+
+    <label class="campo oculto" id="campo-base">
+      <span>Endereço do serviço (base URL)</span>
+      <input type="text" id="cfg-base" placeholder="https://meu-endpoint/v1">
+    </label>
+
+    <label class="campo" id="campo-chave">
+      <span>Chave do <b id="nome-provedor"></b> <a href="#" id="link-chave">como pegar</a></span>
+      <input type="password" id="cfg-chave" placeholder="cole aqui">
+    </label>
+
+    <label class="campo">
+      <span>Modelo</span>
+      <div class="campo-linha">
+        <input type="text" id="cfg-modelo" list="lista-modelos" placeholder="escolha ou digite">
+        <button id="btn-modelos" class="botao-pequeno">Ver modelos</button>
+        <button id="btn-testar-ia" class="botao-pequeno">Testar</button>
+      </div>
+      <datalist id="lista-modelos"></datalist>
+      <em id="estado-ia" class="estado"></em>
+    </label>
+
+    <div id="modelos-sugeridos" class="modelos-sugeridos"></div>
+  </div>
+
+  <div class="cartao">
+    <h3>Autópsia profunda</h3>
+    <p class="ajuda">A quebra cena a cena roda o <a href="#" id="link-rea">rea-video</a> por baixo. Ele precisa de Python 3.10+ e ffmpeg na máquina.</p>
+    <ul id="ambiente" class="checklist"></ul>
+    <div class="acoes">
+      <button id="btn-preparar" class="botao-agua">Preparar ambiente</button>
+      <button id="btn-dados" class="botao-secundario">Abrir pasta de dados</button>
+    </div>
+    <pre id="log-setup" class="log oculto"></pre>
+    <label class="opcao">
+      <input type="checkbox" id="cfg-vlm-rea">
+      <span><strong>Deixar a IA olhar as cenas</strong><em>usa a chave do Gemini para separar filmado, IA e 3D com mais precisão</em></span>
+    </label>
+    <label class="campo">
+      <span>Caminho do Python (vazio = detectar)</span>
+      <input type="text" id="cfg-python" placeholder="C:\\Python310\\python.exe">
+    </label>
+  </div>
+
+  <div class="cartao">
+    <h3>Sobre</h3>
+    <p class="ajuda">
+      ViralLens <span id="sobre-versao"></span> para Windows. As métricas de outlier, velocidade e
+      <strong>chance ao recriar</strong> são calculadas aqui a partir dos dados públicos da YouTube Data API —
+      a chance é uma heurística do app, não um número oficial do YouTube.
+      A quebra cena a cena usa o <a href="#" id="link-rea-2">rea-video</a> (Apache-2.0).
+    </p>
+  </div>
+
+</section>
+
+</main>
+
+<div id="modal" class="modal oculto">
+  <div class="modal-caixa">
+    <div class="modal-cabeca">
+      <strong id="modal-titulo"></strong>
+      <button id="modal-fechar" class="botao-pequeno">Fechar</button>
+    </div>
+    <div id="modal-corpo" class="modal-corpo"></div>
+  </div>
+</div>
+
+<script src="app.js"></script>
+</body>
+</html>
