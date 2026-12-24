@@ -1483,6 +1483,29 @@ ipcMain.handle('acervo:peneirar', (_e, filtros) => {
   return { ok: true, itens, lidosHoje: a.itens.length, em: a.em };
 });
 
+/**
+ * Por que veio tao pouco? Peneira o acervo do dia afrouxando um filtro de
+ * cada vez e diz qual deles esta cortando. Nao gasta nada: e contagem.
+ */
+ipcMain.handle('acervo:porque', (_e, filtros) => {
+  const a = lerAcervo();
+  if (a.itens.length < 20) return { ok: false, lidosHoje: a.itens.length };
+
+  const f = filtros || {};
+  const quantos = (mudanca) => youtube.peneirar(a.itens, { ...f, ...mudanca }).length;
+
+  const agora = quantos({});
+  const soNicho = quantos({ pais: 'todos', duracao: 'qualquer', canal: 'todos', views: 'qualquer', dias: 3650 });
+  const afrouxando = {
+    views: quantos({ views: 'qualquer' }),
+    duracao: quantos({ duracao: 'qualquer' }),
+    canal: quantos({ canal: 'todos' }),
+    dias: quantos({ dias: 3650 }),
+    pais: quantos({ pais: 'todos' }),
+  };
+  return { ok: true, lidosHoje: a.itens.length, agora, soNicho, afrouxando };
+});
+
 ipcMain.handle('acervo:estado', () => {
   const a = lerAcervo();
   return { lidosHoje: a.itens.length, em: a.em };

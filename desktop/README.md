@@ -472,18 +472,40 @@ só as categorias largas. Então **Histórias & Mistérios, Psicologia, Hábitos
 Foco, Finanças e Tech & IA** filtram por palavra no título, e usam a categoria
 larga apenas para escolher de onde puxar.
 
-Duas decisões que vieram de medir, não de achar:
+Três decisões que vieram de medir, não de achar:
 
 - **Só o título conta, nunca a tag.** Testando com tag, o feed de Histórias &
   Mistérios veio com trailer de Zelda e short de comédia: quatro dos sete piores
   entraram por tag, e nenhum tinha a palavra no título. Tag quem escreve é o
   dono do vídeo.
-- **Cada nicho tem lista de corte.** "Mistério" tanto é caso policial quanto
-  nome de série infantil e título de música. Com a lista, `MANSÃO MISTÉRIO`,
-  `MÚSICA ZIGGY` e `LIGA MISTÉRIO` saem, e `O MISTÉRIO DA MORTE QUE PARALISOU O
-  BRASIL` fica.
+- **Forte sozinha vale; fraca precisa de duas.** Cada nicho tem duas listas.
+  *Forte* é expressão que só existe no tema — "caso real", "juros compostos",
+  "inteligência artificial" — e basta uma. *Fraca* é palavra que o tema usa mas
+  o resto do YouTube também: "mistério", "dinheiro", "foco". Uma fraca sozinha
+  não entra.
+
+  Isso veio de um erro real: o nicho devolveu **um vídeo, e era
+  `RESOLVENDO MISTÉRIOS 🔍`**, um vlog infantil de livro de atividades. Tem
+  "mistérios" no título e nada do tema. Com a regra nova ele cai, e
+  `O MISTÉRIO DA MORTE QUE PARALISOU O BRASIL` fica — porque tem duas fracas,
+  "mistério" e "morte".
+- **Cada nicho tem lista de corte.** `MANSÃO MISTÉRIO`, `MÚSICA ZIGGY`,
+  `LIGA MISTÉRIO`, `rotina de skincare`, `achei dinheiro (pegadinha)`.
+
+Medido em 29 títulos pelos cinco nichos: 29 certos.
 
 Não é perfeito: palavra não entende contexto, e algum vídeo torto ainda passa.
+
+### Quando vem pouco vídeo, o app diz qual filtro soltar
+
+Feed com menos de 12 vídeos deixou de receber o genérico "afrouxe os filtros".
+Agora o app peneira o acervo do dia afrouxando **um filtro de cada vez** e
+conta quanto cada um está custando:
+
+> Do que já foi lido hoje, 50 vídeos são desse nicho, e os seus filtros deixam
+> 3. Soltando as views mínimas sobem para 7.
+
+Também não gasta cota: é contagem sobre o que já está no disco.
 
 ### O limite, dito na própria tela
 

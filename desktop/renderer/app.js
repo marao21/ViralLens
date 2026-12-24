@@ -367,11 +367,48 @@ async function porNaTelaOAcervo({ minimo = 12 } = {}) {
   $('#contagem').textContent = `${estado.itens.length} vídeos no feed`;
   $('#btn-mais').textContent = 'Carregar mais';
   $('#btn-mais').disabled = false;
+  explicarOPouco();
   $('#nota-quota').textContent =
     `${fmt.format(r.itens.length)} peneirados dos ${fmt.format(r.lidosHoje)} que já foram lidos hoje`
     + ' · nenhuma cota gasta · Recarregar para cavar mais';
   atualizarCota();
   return true;
+}
+
+const ROTULO_DO_FILTRO = {
+  views: 'as views mínimas',
+  duracao: 'a duração',
+  canal: 'o porte do canal',
+  dias: 'o período',
+  pais: 'o país',
+};
+
+/**
+ * Veio pouco vídeo? Em vez de mandar "afrouxe os filtros" no escuro, conta no
+ * acervo do dia quanto cada filtro está cortando e diz qual soltar.
+ */
+async function explicarOPouco() {
+  if (estado.itens.length >= 12) return;
+  const p = estado.prefs;
+  let r = null;
+  try {
+    r = await api.porqueVeioPouco({
+      nicho: p.nicho, pais: p.pais, duracao: p.duracao,
+      canal: p.canal, views: p.views, ordem: p.ordem, dias: p.dias,
+    });
+  } catch { r = null; }
+  if (!r || !r.ok || r.soNicho <= r.agora) return;
+
+  const ganhos = Object.entries(r.afrouxando)
+    .map(([campo, n]) => ({ campo, ganho: n - r.agora }))
+    .filter((x) => x.ganho > 0)
+    .sort((x, y) => y.ganho - x.ganho)
+    .slice(0, 2);
+  if (!ganhos.length) return;
+
+  avisar('#aviso-explorar',
+    `Do que já foi lido hoje, ${fmt.format(r.soNicho)} vídeos são desse nicho, e os seus filtros deixam `
+    + `${fmt.format(r.agora)}. Soltando ${ganhos.map((g) => `${ROTULO_DO_FILTRO[g.campo]} sobem para ${fmt.format(r.agora + g.ganho)}`).join(', e ')}.`);
 }
 
 async function buscar({ mais = false, profundo = false, forcar = false } = {}) {
@@ -462,6 +499,7 @@ async function buscar({ mais = false, profundo = false, forcar = false } = {}) {
 
   ordenarEPintar();
   pintarRecriar();
+  explicarOPouco();
 
   const novos = estado.itens.length - antes;
   $('#rodape-feed').classList.remove('oculto');

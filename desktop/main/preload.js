@@ -12,6 +12,7 @@ contextBridge.exposeInMainWorld('api', {
   descobrir: (filtros) => ipcRenderer.invoke('yt:descobrir', filtros),
   peneirarAcervo: (filtros) => ipcRenderer.invoke('acervo:peneirar', filtros),
   estadoDoAcervo: () => ipcRenderer.invoke('acervo:estado'),
+  porqueVeioPouco: (filtros) => ipcRenderer.invoke('acervo:porque', filtros),
   esquecerAcervo: () => ipcRenderer.invoke('acervo:esquecer'),
   feedGuardado: (assinatura) => ipcRenderer.invoke('feed:ler', assinatura),
   guardarFeed: (assinatura, feed) => ipcRenderer.invoke('feed:gravar', assinatura, feed),

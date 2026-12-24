@@ -98,26 +98,47 @@ const NICHOS = [
   // Entao estes cinco filtram por PALAVRA, no titulo e nas tags, e usam a
   // categoria so para escolher de onde puxar. Sem isso virariam rotulo bonito
   // em cima de "Entretenimento".
-  { id: 'historias', nome: 'Histórias & Mistérios', categoria: '24', termos: [
-    'caso real', 'crime real', 'misterio', 'misterios', 'desaparecimento',
-    'desapareceu', 'caso arquivado', 'assombrado', 'sobrenatural', 'inexplicavel',
-  ], fora: ['mansao misterio', 'liga misterio', 'desenho', 'infantil', 'brincadeira'] },
-  { id: 'psicologia', nome: 'Psicologia', categoria: '27', termos: [
-    'psicologia', 'comportamento humano', 'ansiedade', 'narcisista', 'autoestima',
-    'inteligencia emocional', 'terapia', 'trauma', 'relacionamento abusivo', 'mente humana',
-  ], fora: ['horoscopo', 'signo', 'mapa astral'] },
-  { id: 'habitos', nome: 'Hábitos & Foco', categoria: '27', termos: [
-    'habito', 'habitos', 'foco', 'produtividade', 'disciplina',
-    'rotina', 'procrastinacao', 'autocontrole', 'acordar cedo', 'deep work',
-  ], fora: ['rotina de skincare', 'rotina de treino', 'foco no jogo'] },
-  { id: 'financas', nome: 'Finanças', categoria: '27', termos: [
-    'financas', 'dinheiro', 'investir', 'investimento', 'renda extra',
-    'divida', 'juros', 'aposentadoria', 'economizar', 'salario',
-  ], fora: ['pegadinha', 'prank', 'achei dinheiro', 'dinheiro falso'] },
-  { id: 'tech', nome: 'Tech & IA', categoria: '28', termos: [
-    'inteligencia artificial', 'chatgpt', 'tecnologia', 'programacao', 'gadget',
-    'robo', 'automacao', 'celular novo', 'notebook', 'ia generativa',
-  ], fora: ['unboxing de brinquedo', 'robo de brinquedo'] },
+  // FORTE: expressao que so existe no tema. Sozinha ja vale.
+  // FRACO: palavra que o tema usa mas o resto do YouTube tambem. Precisa de
+  // DUAS para valer — "RESOLVENDO MISTERIOS" tem so uma e cai fora; "O
+  // MISTERIO DA MORTE" tem duas e fica.
+  { id: 'historias', nome: 'Histórias & Mistérios', categoria: '24',
+    fortes: ['caso real', 'crime real', 'historia real', 'caso arquivado', 'true crime',
+      'caso nao resolvido', 'nunca foi encontrad', 'desaparecimento de', 'serial killer',
+      'o que aconteceu com', 'caso que chocou'],
+    fracos: ['misterio', 'misterios', 'assassinato', 'morte', 'policia', 'crime', 'corpo',
+      'desapareceu', 'sumiu', 'enigma', 'assombrad', 'sobrenatural', 'inexplicavel',
+      'suspeito', 'investigacao', 'testemunha', 'arquivo', 'caso'],
+    fora: ['mansao misterio', 'liga misterio', 'desenho', 'infantil', 'brincadeira',
+      'resolvendo misterios', 'caca palavras', 'atividades'] },
+
+  { id: 'psicologia', nome: 'Psicologia', categoria: '27',
+    fortes: ['inteligencia emocional', 'relacionamento abusiv', 'saude mental', 'comportamento humano',
+      'transtorno de', 'psicologia do', 'psicologia da', 'gaslighting', 'manipulacao emocional'],
+    fracos: ['psicologia', 'ansiedade', 'narcisista', 'autoestima', 'terapia', 'trauma',
+      'mente', 'emocional', 'depressao', 'burnout', 'cerebro', 'comportamento', 'sentimento'],
+    fora: ['horoscopo', 'signo', 'mapa astral'] },
+
+  { id: 'habitos', nome: 'Hábitos & Foco', categoria: '27',
+    fortes: ['forca de vontade', 'acordar cedo', 'deep work', 'rotina matinal', 'gestao do tempo',
+      'habitos atomicos', 'como criar um habito', 'parar de procrastinar'],
+    fracos: ['habito', 'habitos', 'foco', 'produtividade', 'disciplina', 'rotina',
+      'procrastinacao', 'autocontrole', 'concentracao', 'distracao', 'organizacao', 'metas'],
+    fora: ['rotina de skincare', 'rotina de treino', 'foco no jogo', 'rotina de maquiagem'] },
+
+  { id: 'financas', nome: 'Finanças', categoria: '27',
+    fortes: ['renda extra', 'juros compostos', 'liberdade financeira', 'sair das dividas',
+      'reserva de emergencia', 'educacao financeira', 'como investir', 'ficar rico'],
+    fracos: ['financas', 'dinheiro', 'investir', 'investimento', 'divida', 'juros',
+      'aposentadoria', 'economizar', 'salario', 'rico', 'poupanca', 'renda', 'banco', 'cartao'],
+    fora: ['pegadinha', 'prank', 'achei dinheiro', 'dinheiro falso', 'dinheiro no jogo'] },
+
+  { id: 'tech', nome: 'Tech & IA', categoria: '28',
+    fortes: ['inteligencia artificial', 'ia generativa', 'aprendizado de maquina', 'chatgpt',
+      'computacao quantica', 'visao computacional', 'modelo de linguagem'],
+    fracos: ['tecnologia', 'programacao', 'gadget', 'robo', 'automacao', 'notebook',
+      'celular', 'software', 'algoritmo', 'processador', 'placa de video', 'linux'],
+    fora: ['unboxing de brinquedo', 'robo de brinquedo', 'robo aspirador barato'] },
 ];
 
 const semAcento = (t) => String(t || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
@@ -134,18 +155,24 @@ const semAcento = (t) => String(t || '').normalize('NFD').replace(/[\u0300-\u036
  * Termo de uma palavra casa com a palavra inteira, senao "foco" acharia
  * "fofoca" e "enigma" acharia "enigmatico".
  */
-function casaComNicho(item, termos, fora = []) {
+function casaComNicho(item, nicho, foraExtra = []) {
   const alvo = semAcento(item.titulo || '');
   const bate = (t) => {
     const termo = semAcento(t);
     if (termo.includes(' ')) return alvo.includes(termo);
     return new RegExp(`(^|[^a-z0-9])${termo}([^a-z0-9]|$)`).test(alvo);
   };
-  // Palavra solta colide: "mistério" tanto e caso policial quanto nome de
-  // serie infantil e titulo de musica. A lista de fora corta a colisao que a
-  // palavra sozinha nao sabe separar.
+
+  const fora = [...FORA_DE_TODOS, ...(nicho.fora || []), ...foraExtra];
   if (fora.some(bate)) return false;
-  return termos.some(bate);
+
+  // Uma expressao forte ja basta: "caso real" nao é outra coisa.
+  if ((nicho.fortes || []).some(bate)) return true;
+
+  // Palavra fraca sozinha nao vale. "RESOLVENDO MISTERIOS" tem so uma e e
+  // vlog infantil; "O MISTERIO DA MORTE" tem duas e e o que o usuario quer.
+  const fracas = (nicho.fracos || []).filter(bate);
+  return fracas.length >= 2;
 }
 
 // o que nunca e nenhum destes cinco nichos, por mais que a palavra apareca
@@ -493,8 +520,7 @@ function regrasDoFiltro({ nicho = 'todos', pais = 'todos', duracao = 'qualquer',
   const [subMin, subMax] = CANAIS[canal] || CANAIS.todos;
   return {
     catAlvo: escolhido?.categoria || null,
-    termosDoNicho: escolhido?.termos || null,
-    foraDoNicho: escolhido?.termos ? [...FORA_DE_TODOS, ...(escolhido.fora || [])] : [],
+    nichoDePalavra: (escolhido?.fortes || escolhido?.fracos) ? escolhido : null,
     durMin, durMax, subMin, subMax,
     viewsMin: VIEWS[views] ?? 0,
     idiomasAlvo: pais === 'todos' ? null : (IDIOMAS_DO_PAIS[pais] || null),
@@ -504,8 +530,8 @@ function regrasDoFiltro({ nicho = 'todos', pais = 'todos', duracao = 'qualquer',
 
 function passaNoFiltro(i, r) {
   return !i.provavelAnuncio
-    && (r.termosDoNicho
-      ? casaComNicho(i, r.termosDoNicho, r.foraDoNicho)
+    && (r.nichoDePalavra
+      ? casaComNicho(i, r.nichoDePalavra)
       : (!r.catAlvo || String(i.categoria) === r.catAlvo))
     && falaOIdioma(i, r.idiomasAlvo)
     && i.segundos >= r.durMin && i.segundos < r.durMax
@@ -552,7 +578,7 @@ async function descobrir(opcoes, chave, { aoProgresso, aoLote } = {}) {
   // Nicho por palavra nao exige a categoria: caso real tanto aparece em
   // Entretenimento quanto em Noticias. A categoria so guia de onde puxar.
   const regras = regrasDoFiltro(opcoes);
-  const { catAlvo, termosDoNicho, foraDoNicho, idiomasAlvo } = regras;
+  const { catAlvo, nichoDePalavra, idiomasAlvo } = regras;
   const categorias = nicho === 'todos' ? CATEGORIAS_AMPLAS : [null, catAlvo];
 
   const vistos = new Set(jaVistos);
@@ -880,7 +906,8 @@ async function descobrir(opcoes, chave, { aoProgresso, aoLote } = {}) {
     const frentes = [];
     // Com nicho por palavra, cada palavra vira uma frente de busca propria:
     // e assim que "mistério" acha mistério, em vez de achar Entretenimento.
-    const buscas = termo ? [termo] : (termosDoNicho ? termosDoNicho.slice(0, 4) : [undefined]);
+    // na busca vao as expressoes FORTES: sao as que trazem o tema certo
+    const buscas = termo ? [termo] : (nichoDePalavra ? (nichoDePalavra.fortes || []).slice(0, 4) : [undefined]);
     for (const regiao of regioes) {
       const cats = catAlvo ? [catAlvo] : (nicho === 'todos' ? [null] : [null]);
       for (const categoria of cats) {
