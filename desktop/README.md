@@ -496,6 +496,36 @@ Medido em 29 títulos pelos cinco nichos: 29 certos.
 
 Não é perfeito: palavra não entende contexto, e algum vídeo torto ainda passa.
 
+### O que digitar na busca, por idioma
+
+Buscar e filtrar são coisas diferentes: `mystery documentary full` é uma ótima
+busca e um péssimo filtro de título. Então cada nicho tem as duas listas
+separadas, e a de busca vem em três idiomas:
+
+| país | o que vai no campo de busca |
+|---|---|
+| BR, PT | `mistérios não resolvidos documentário`, `casos reais inexplicáveis`… |
+| ES, MX | `misterios sin resolver documental`, `casos reales inexplicables`… |
+| US, GB, IN, JP, KR, ID, PH, NG | `mystery documentary full`, `true unexplained mysteries`… |
+| Todos | intercala português e inglês |
+
+O inglês é o padrão de quem não fala português nem espanhol — é onde há mais
+documentário do tema, e o título em inglês continua passando no filtro porque
+as palavras inglesas estão nas listas.
+
+### Três jeitos de casar, e o termo diz qual
+
+```
+"caso real"             expressão: aparece inteira
+"assombrad*"            raiz: assombrado, assombrada, assombrados
+"civilizac* perdid*"    raiz no meio: civilizações perdidas
+"piramide"              palavra: pirâmide e pirâmides, mas não piramidal
+```
+
+Os dois últimos vieram de bugs reais: `piramide` não achava `pirâmides`, e
+`assombrad` não achava nada. Metade das listas estava morta sem ninguém
+perceber. Medido depois do conserto: 26 títulos pelos cinco nichos, 26 certos.
+
 ### Quando vem pouco vídeo, o app diz qual filtro soltar
 
 Feed com menos de 12 vídeos deixou de receber o genérico "afrouxe os filtros".

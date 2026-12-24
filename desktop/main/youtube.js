@@ -102,42 +102,115 @@ const NICHOS = [
   // FRACO: palavra que o tema usa mas o resto do YouTube tambem. Precisa de
   // DUAS para valer — "RESOLVENDO MISTERIOS" tem so uma e cai fora; "O
   // MISTERIO DA MORTE" tem duas e fica.
+  // Cada nicho tem o que DIGITAR na busca do YouTube, por idioma, e o que
+  // precisa aparecer no TITULO para o video entrar. Sao coisas diferentes:
+  // "mystery documentary full" e uma boa busca e um pessimo filtro de titulo.
+  //
+  // FORTE basta uma. FRACA precisa de duas. Raiz termina em *.
   { id: 'historias', nome: 'Histórias & Mistérios', categoria: '24',
-    fortes: ['caso real', 'crime real', 'historia real', 'caso arquivado', 'true crime',
-      'caso nao resolvido', 'nunca foi encontrad', 'desaparecimento de', 'serial killer',
-      'o que aconteceu com', 'caso que chocou'],
-    fracos: ['misterio', 'misterios', 'assassinato', 'morte', 'policia', 'crime', 'corpo',
-      'desapareceu', 'sumiu', 'enigma', 'assombrad', 'sobrenatural', 'inexplicavel',
-      'suspeito', 'investigacao', 'testemunha', 'arquivo', 'caso'],
+    buscas: {
+      pt: ['mistérios não resolvidos documentário', 'casos reais inexplicáveis', 'história real',
+        'civilizações perdidas documentário', 'desaparecimentos sem explicação',
+        'cidades abandonadas história', 'arquivos secretos da história', 'como aconteceu'],
+      es: ['misterios sin resolver documental', 'casos reales inexplicables', 'historia real',
+        'civilizaciones perdidas documental', 'desapariciones sin explicación'],
+      en: ['mystery documentary full', 'true unexplained mysteries', 'ancient history mysteries',
+        'unsolved disappearances documentary', 'deep sea unexplained mysteries',
+        'lost civilizations documentary', 'dark historical events', 'declassified historical mysteries'],
+    },
+    fortes: ['caso real', 'crime real', 'historia real', 'caso arquivado', 'caso nao resolvido',
+      'nunca foi encontrad*', 'desaparecimento de', 'serial killer', 'o que aconteceu com',
+      'caso que chocou', 'civilizac* perdid*', 'civilizac* desaparecid*', 'cidade* abandonad*',
+      'vilarejo* abandonad*', 'sem tripulacao', 'navio fantasma', 'arquivo* secreto*',
+      'documento* secreto*', 'experimento* historico*', 'fotografia* misterios*',
+      'personagen* esquecid*', 'manuscrito* proibid*', 'arqueologia inexplicavel',
+      'segredo* da* piramide*', 'ilha* proibida*', 'lugar proibido',
+      'true story', 'untold story', 'mystery explained', 'what happened to',
+      'unsolved', 'unexplained', 'true crime', 'lost civilization*', 'declassified',
+      'ancient myster*', 'mystery documentary', 'disappearance*', 'abandoned city',
+      'ghost ship', 'cold case', 'dark history', 'forbidden island'],
+    fracos: ['misterio*', 'assassinato', 'morte', 'policia', 'crime', 'corpo', 'desaparecid*',
+      'desapareceu', 'sumiu', 'enigma', 'assombrad*', 'sobrenatural', 'inexplicavel',
+      'suspeito', 'investigacao', 'testemunha', 'arquivo', 'caso', 'antiguidade',
+      'ruina', 'tumba', 'farao', 'oculto', 'proibid*', 'sombri*', 'esquecid*',
+      'segredo', 'documentario', 'historia', 'abandonad*', 'curiosidade', 'piramide',
+      'manuscrito', 'arqueologia', 'experimento', 'civilizacao', 'navio', 'ilha',
+      'mystery', 'secret', 'ancient', 'missing', 'vanished', 'haunted', 'documentary',
+      'forgotten', 'ruin', 'tomb', 'pharaoh', 'buried', 'untold'],
     fora: ['mansao misterio', 'liga misterio', 'desenho', 'infantil', 'brincadeira',
-      'resolvendo misterios', 'caca palavras', 'atividades'] },
+      'resolvendo misterios', 'caca palavras', 'atividades', 'escape room',
+      'minecraft', 'roblox', 'gta', 'among us', 'free fire'] },
 
   { id: 'psicologia', nome: 'Psicologia', categoria: '27',
-    fortes: ['inteligencia emocional', 'relacionamento abusiv', 'saude mental', 'comportamento humano',
-      'transtorno de', 'psicologia do', 'psicologia da', 'gaslighting', 'manipulacao emocional'],
+    buscas: {
+      pt: ['psicologia do comportamento', 'comportamento humano', 'linguagem corporal',
+        'sinais psicológicos', 'manipulação emocional', 'mente humana'],
+      es: ['psicología del comportamiento', 'comportamiento humano', 'lenguaje corporal',
+        'manipulación emocional', 'mente humana'],
+      en: ['dark psychology', 'human behavior', 'body language', 'why people', 'psychology explained'],
+    },
+    fortes: ['inteligencia emocional', 'relacionamento abusiv*', 'saude mental',
+      'comportamento humano', 'mente humana', 'linguagem corporal', 'sinais psicologic*',
+      'manipulacao emocional', 'transtorno de', 'psicologia do', 'psicologia da', 'gaslighting',
+      'dark psychology', 'human behavior', 'body language', 'why people', 'psychology of'],
     fracos: ['psicologia', 'ansiedade', 'narcisista', 'autoestima', 'terapia', 'trauma',
-      'mente', 'emocional', 'depressao', 'burnout', 'cerebro', 'comportamento', 'sentimento'],
+      'mente', 'emocional', 'depressao', 'burnout', 'cerebro', 'comportamento', 'sentimento',
+      'manipulacao', 'empatia', 'inconsciente', 'psychology', 'behavior', 'mind', 'anxiety'],
     fora: ['horoscopo', 'signo', 'mapa astral'] },
 
   { id: 'habitos', nome: 'Hábitos & Foco', categoria: '27',
-    fortes: ['forca de vontade', 'acordar cedo', 'deep work', 'rotina matinal', 'gestao do tempo',
-      'habitos atomicos', 'como criar um habito', 'parar de procrastinar'],
-    fracos: ['habito', 'habitos', 'foco', 'produtividade', 'disciplina', 'rotina',
-      'procrastinacao', 'autocontrole', 'concentracao', 'distracao', 'organizacao', 'metas'],
+    buscas: {
+      pt: ['hábitos e produtividade', 'rotina matinal', 'como ter disciplina',
+        'detox de dopamina', 'parar de procrastinar', 'foco e concentração'],
+      es: ['hábitos y productividad', 'rutina matutina', 'cómo tener disciplina',
+        'detox de dopamina', 'dejar de procrastinar'],
+      en: ['dopamine detox', 'morning routine', 'habits that changed my life',
+        'productivity system', 'how to be disciplined'],
+    },
+    fortes: ['forca de vontade', 'acordar cedo', 'deep work', 'rotina matinal',
+      'gestao do tempo', 'habitos atomicos', 'como criar um habito', 'parar de procrastinar',
+      'detox de dopamina', 'dopamine detox', 'morning routine', 'habits that',
+      'productivity system', 'how to be disciplined', 'atomic habits'],
+    fracos: ['habito*', 'foco', 'produtividade', 'disciplina', 'rotina', 'procrastinacao',
+      'autocontrole', 'concentracao', 'distracao', 'organizacao', 'meta', 'dopamina',
+      'habit', 'focus', 'productivity', 'discipline', 'routine', 'dopamine'],
     fora: ['rotina de skincare', 'rotina de treino', 'foco no jogo', 'rotina de maquiagem'] },
 
   { id: 'financas', nome: 'Finanças', categoria: '27',
-    fortes: ['renda extra', 'juros compostos', 'liberdade financeira', 'sair das dividas',
-      'reserva de emergencia', 'educacao financeira', 'como investir', 'ficar rico'],
+    buscas: {
+      pt: ['finanças pessoais', 'erros financeiros', 'educação financeira',
+        'como economizar dinheiro', 'juros do cartão de crédito', 'renda extra'],
+      es: ['finanzas personales', 'errores de dinero', 'educación financiera',
+        'cómo ahorrar dinero', 'libertad financiera'],
+      en: ['personal finance', 'money mistakes', 'saving money', 'financial freedom', 'credit card debt'],
+    },
+    fortes: ['financas pessoais', 'erro* financeiro*', 'educacao financeira', 'renda extra',
+      'juros compostos', 'liberdade financeira', 'sair das dividas', 'reserva de emergencia',
+      'como investir', 'ficar rico', 'cartao de credito', 'como economizar',
+      'personal finance', 'money mistakes', 'saving money', 'financial freedom',
+      'credit card debt', 'how to invest'],
     fracos: ['financas', 'dinheiro', 'investir', 'investimento', 'divida', 'juros',
-      'aposentadoria', 'economizar', 'salario', 'rico', 'poupanca', 'renda', 'banco', 'cartao'],
+      'aposentadoria', 'economizar', 'salario', 'rico', 'poupanca', 'renda', 'banco',
+      'cartao', 'gastar', 'orcamento', 'money', 'finance', 'invest*', 'debt', 'savings'],
     fora: ['pegadinha', 'prank', 'achei dinheiro', 'dinheiro falso', 'dinheiro no jogo'] },
 
   { id: 'tech', nome: 'Tech & IA', categoria: '28',
+    buscas: {
+      pt: ['ferramentas de inteligência artificial', 'inteligência artificial explicada',
+        'automação com ia', 'produtividade com ia', 'chatgpt na prática'],
+      es: ['herramientas de inteligencia artificial', 'inteligencia artificial explicada',
+        'automatización con ia', 'chatgpt en la práctica'],
+      en: ['ai tools', 'artificial intelligence explained', 'tech explained',
+        'productivity apps', 'ai automation'],
+    },
     fortes: ['inteligencia artificial', 'ia generativa', 'aprendizado de maquina', 'chatgpt',
-      'computacao quantica', 'visao computacional', 'modelo de linguagem'],
+      'computacao quantica', 'visao computacional', 'modelo de linguagem', 'ferramenta* de ia',
+      'ferramenta* ia', 'automacao com ia', 'produtividade com ia',
+      'artificial intelligence', 'ai tools', 'tech explained', 'machine learning',
+      'ai automation', 'productivity apps', 'large language model'],
     fracos: ['tecnologia', 'programacao', 'gadget', 'robo', 'automacao', 'notebook',
-      'celular', 'software', 'algoritmo', 'processador', 'placa de video', 'linux'],
+      'celular', 'software', 'algoritmo', 'processador', 'placa de video', 'linux',
+      'aplicativo', 'ferramenta', 'tech', 'app', 'software', 'automation'],
     fora: ['unboxing de brinquedo', 'robo de brinquedo', 'robo aspirador barato'] },
 ];
 
@@ -157,10 +230,24 @@ const semAcento = (t) => String(t || '').normalize('NFD').replace(/[\u0300-\u036
  */
 function casaComNicho(item, nicho, foraExtra = []) {
   const alvo = semAcento(item.titulo || '');
+  // Tres jeitos de casar, e o proprio termo diz qual:
+  //   "caso real"   expressao: tem que aparecer inteira
+  //   "assombrad*"  raiz: pega assombrado, assombrada, assombrados
+  //   "piramide"    palavra: pega piramide e piramides, mas nao piramidal
+  // Sem o terceiro, "piramide" nao achava "piramides" e metade da lista
+  // ficava morta sem ninguem perceber.
   const bate = (t) => {
     const termo = semAcento(t);
-    if (termo.includes(' ')) return alvo.includes(termo);
-    return new RegExp(`(^|[^a-z0-9])${termo}([^a-z0-9]|$)`).test(alvo);
+    if (termo.includes(' ')) {
+      // expressao sem raiz: basta aparecer inteira
+      if (!termo.includes('*')) return alvo.includes(termo);
+      // com raiz no meio: "civilizac* perdid*" pega civilizacoes perdidas
+      return new RegExp(termo.split('*').join('[a-z0-9]*')).test(alvo);
+    }
+    if (termo.endsWith('*')) {
+      return new RegExp(`(^|[^a-z0-9])${termo.slice(0, -1)}[a-z0-9]*`).test(alvo);
+    }
+    return new RegExp(`(^|[^a-z0-9])${termo}(s|es)?([^a-z0-9]|$)`).test(alvo);
   };
 
   const fora = [...FORA_DE_TODOS, ...(nicho.fora || []), ...foraExtra];
@@ -514,6 +601,42 @@ function falaOIdioma(item, idiomas) {
  * conta. Se cada uma tivesse a sua, a tela mostraria um numero ao trocar de
  * nicho e outro ao recarregar, e ninguem ia entender por que.
  */
+/**
+ * O que vai no campo de busca do YouTube, no idioma que faz sentido para o
+ * pais escolhido. Pais que fala portugues recebe os termos em portugues; o
+ * resto recebe os em ingles, que e onde esta o acervo grande de documentario.
+ * Pais "todos" recebe os dois, intercalados.
+ */
+function termosDeBusca(nicho, idiomasAlvo) {
+  if (!nicho) return [undefined];
+  const b = nicho.buscas;
+  if (!b) return (nicho.fortes || []).slice(0, 4);
+  if (Array.isArray(b)) return b.slice(0, 4);
+
+  const pt = (b.pt || []).slice(0, 4);
+  const es = (b.es || []).slice(0, 4);
+  const en = (b.en || []).slice(0, 4);
+
+  if (!idiomasAlvo) {
+    // sem pais escolhido: intercala portugues e ingles, que e onde esta o
+    // grosso do que da para refazer aqui
+    const juntos = [];
+    for (let i = 0; i < Math.max(pt.length, en.length) && juntos.length < 4; i += 1) {
+      if (pt[i]) juntos.push(pt[i]);
+      if (en[i] && juntos.length < 4) juntos.push(en[i]);
+    }
+    return juntos.length ? juntos : [undefined];
+  }
+
+  // Ingles e o padrao de quem nao fala portugues nem espanhol: Japao, Coreia,
+  // India, Indonesia. E onde ha mais documentario do tema, e o titulo em
+  // ingles ainda passa pelo filtro, porque as palavras inglesas estao na lista.
+  const escolhidos = idiomasAlvo.includes('pt') ? pt
+    : idiomasAlvo.includes('es') ? es
+    : en;
+  return escolhidos.length ? escolhidos : (en.length ? en : [undefined]);
+}
+
 function regrasDoFiltro({ nicho = 'todos', pais = 'todos', duracao = 'qualquer', canal = 'todos', views = 'qualquer', dias = 90 } = {}) {
   const escolhido = nicho === 'todos' ? null : NICHOS.find((n) => n.id === nicho);
   const [durMin, durMax] = DURACOES[duracao] || DURACOES.qualquer;
@@ -906,8 +1029,7 @@ async function descobrir(opcoes, chave, { aoProgresso, aoLote } = {}) {
     const frentes = [];
     // Com nicho por palavra, cada palavra vira uma frente de busca propria:
     // e assim que "mistério" acha mistério, em vez de achar Entretenimento.
-    // na busca vao as expressoes FORTES: sao as que trazem o tema certo
-    const buscas = termo ? [termo] : (nichoDePalavra ? (nichoDePalavra.fortes || []).slice(0, 4) : [undefined]);
+    const buscas = termo ? [termo] : termosDeBusca(nichoDePalavra, idiomasAlvo);
     for (const regiao of regioes) {
       const cats = catAlvo ? [catAlvo] : (nicho === 'todos' ? [null] : [null]);
       for (const categoria of cats) {
