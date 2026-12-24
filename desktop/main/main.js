@@ -321,7 +321,10 @@ const PREFS_PADRAO = {
   pais: 'BR',
   duracao: 'medio',
   canal: 'todos',
-  views: '1m',
+  // 1M+ era o padrao e matava os nichos de palavra: medido, 124 videos de
+  // Psicologia no acervo do dia, 1 chega a um milhao. O interessante neste app
+  // e o multiplicador, nao o numero absoluto.
+  views: '100k',
   ordem: 'outlier',
   dias: 90,
 

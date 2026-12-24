@@ -247,7 +247,7 @@ function montarPalavras() {
     ? `Sem nenhuma em ${nome}: o app procura pelas palavras do próprio nicho.`
       + (outros ? ` (${outros} ${outros === 1 ? 'outro nicho tem' : 'outros nichos têm'} lista guardada)` : '')
     : `${lista.length} ${lista.length === 1 ? 'palavra guardada' : 'palavras guardadas'} em ${nome}`
-      + ' · só entra vídeo com elas no título'
+      + ' · entra o que a busca por elas trouxer, mais o que tiver elas no título'
       + (sobra > 0
         ? ` · as ${PALAVRAS_NA_BUSCA} primeiras vão para a busca do YouTube, as outras ${sobra} peneiram o que já foi lido hoje`
         : '');
@@ -525,18 +525,32 @@ async function explicarOPouco() {
       palavras: palavrasDeAgora(),
     });
   } catch { r = null; }
-  if (!r || !r.ok || r.soNicho <= r.agora) return;
+  if (!r || !r.ok || r.soNicho <= r.agora) return false;
 
   const ganhos = Object.entries(r.afrouxando)
     .map(([campo, n]) => ({ campo, ganho: n - r.agora }))
     .filter((x) => x.ganho > 0)
     .sort((x, y) => y.ganho - x.ganho)
     .slice(0, 2);
-  if (!ganhos.length) return;
+  if (!ganhos.length) return false;
+
+  // Dizer qual filtro soltar e metade do servico; a outra metade e soltar.
+  // O botao faz a troca e peneira o que ja esta no disco: zero cota.
+  const melhor = ganhos[0];
+  const SOLTA = { views: 'qualquer', duracao: 'qualquer', canal: 'todos', dias: 365, pais: 'todos' };
+  const acao = melhor.campo === 'palavras'
+    ? { rotulo: 'Buscar sem as palavras', aoClicar: async () => { await gravarPalavras([]); buscar(); } }
+    : { rotulo: `Soltar ${ROTULO_DO_FILTRO[melhor.campo]}`, aoClicar: async () => {
+      estado.prefs = await api.gravarPrefs({ [melhor.campo]: SOLTA[melhor.campo] });
+      montarFiltros();
+      buscar();
+    } };
 
   avisar('#aviso-explorar',
     `Do que já foi lido hoje, ${fmt.format(r.soNicho)} vídeos são desse nicho, e os seus filtros deixam `
-    + `${fmt.format(r.agora)}. Soltando ${ganhos.map((g) => `${ROTULO_DO_FILTRO[g.campo]} sobem para ${fmt.format(r.agora + g.ganho)}`).join(', e ')}.`);
+    + `${fmt.format(r.agora)}. Soltando ${ganhos.map((g) => `${ROTULO_DO_FILTRO[g.campo]} sobem para ${fmt.format(r.agora + g.ganho)}`).join(', e ')}.`,
+    acao);
+  return true;
 }
 
 async function buscar({ mais = false, profundo = false, forcar = false } = {}) {
@@ -619,9 +633,22 @@ async function buscar({ mais = false, profundo = false, forcar = false } = {}) {
     // filtros" nessa hora manda o usuario para o lado errado.
     // a busca nao achou nada agora, mas o dia inteiro pode ter achado
     if (await porNaTelaOAcervo({ minimo: 1 })) return;
+    // Antes de chutar, conta: o acervo do dia sabe exatamente qual filtro
+    // esta cortando, e o aviso ja vem com o botao que solta ele.
+    if (await explicarOPouco()) return;
     if (!r.aviso) {
-      avisar('#aviso-explorar',
-        'Nenhum vídeo passou por esses filtros. Afrouxe as views mínimas, abra a duração ou escolha Todos os países.');
+      // Com palavra-chave na lista, quase sempre e ela que cortou - e mandar o
+      // usuario mexer nas views nessa hora e mandar ele para o lado errado.
+      const p2 = palavrasDeAgora();
+      avisar('#aviso-explorar', p2.length
+        ? `Busquei no YouTube pelas suas palavras e nenhum vídeo passou. `
+          + `O corte mais provável é a própria lista: tire as mais específicas, `
+          + `ou use palavras soltas (“mistério”, “documentário”) no lugar de frases inteiras.`
+        : 'Nenhum vídeo passou por esses filtros. Afrouxe as views mínimas, abra a duração ou escolha Todos os países.',
+        p2.length ? { rotulo: 'Buscar sem as palavras', aoClicar: async () => {
+          await gravarPalavras([]);
+          buscar({ forcar: true });
+        } } : null);
     }
     return;
   }

@@ -536,8 +536,10 @@ sobrevive a fechar o app.
 
 Com palavras na lista:
 
-- **só entra vídeo que tem uma delas no título** — as mesmas três formas de
-  casar valem aqui (`buraco negro`, `piramide*`, `civilizac* perdid*`);
+- **entra o que a busca por elas trouxer**, mais o que tiver elas no título. As
+  três formas de casar valem aqui (`buraco negro`, `piramide*`,
+  `civilizac* perdid*`), e frase longa não exige casamento exato: basta metade
+  das palavras, em qualquer ordem;
 - **as 6 primeiras viram busca paga no YouTube**, uma frente cada. As demais
   continuam peneirando o que já foi lido hoje, de graça. O rodapé diz
   exatamente qual palavra foi buscada e qual só peneirou;
@@ -554,7 +556,79 @@ short de Minecraft no topo — 46 aprovados viraram 43 sem eles. Mas se a palavr
 que **você** digitou for desse mundo, o corte inteiro sai do caminho: quem pede
 `minecraft` quer minecraft.
 
-Testado na API real, 204 de cota: 43 aprovados, **0 sem a palavra no título**.
+#### O bug que a primeira versão tinha
+
+Entregue, o campo voltava vazio. O usuário colou os **termos de busca** do
+nicho (`mystery documentary full`, `lost civilizations documentary`) e o app
+exigia que a frase aparecesse **inteira no título** — só passaria um título que
+fosse literalmente a frase buscada. Pagávamos 100 de cota para perguntar e
+jogávamos a resposta fora porque o título não repetia a pergunta.
+
+Dois lados consertados:
+
+1. **Quem veio da busca passa pela busca.** Todo vídeo sai marcado com a
+   palavra que o trouxe (`achadoPor`), e isso basta. Fica guardado no acervo do
+   dia, então a marca continua valendo amanhã — e só vale para a palavra que
+   realmente buscou aquele vídeo.
+2. **Frase longa deixa de exigir casamento exato**: conta quantas palavras da
+   frase estão no título, em qualquer ordem, e cobra metade, nunca menos que
+   duas. `buraco negro` ainda pede as duas; `mystery documentary full` pede
+   duas de três. Frase com `*` continua exata — ali você desenhou o que queria.
+
+Medido no caso exato que falhou, 774 de cota: **117 aprovados, contra 0
+antes**, todos vindos da busca.
+
+### Os nichos estavam devolvendo zero, e não era culpa das palavras
+
+Com os cinco nichos de palavra, o feed vinha vazio. Medido sobre 6.000 vídeos
+reais já lidos no dia:
+
+| nicho | passavam | passam |
+|---|---|---|
+| Histórias & Mistérios | 109 | 133 |
+| Psicologia | **0** | 124 |
+| Hábitos & Foco | **0** | — |
+| Finanças | **0** | — |
+| Tech & IA | 2 (os dois, lixo) | — |
+
+Três causas, todas consertadas:
+
+**1. A busca dirigida nunca começava.** As fases são: em alta (barata e
+genérica) → acervo dos canais (barata e genérica) → busca no catálogo (cara e
+dirigida). Num nicho estreito as duas primeiras leem o mundo inteiro e quase
+nada serve, então elas comiam o orçamento e a terceira — a única que alcança
+vídeo do nicho — começava sem dinheiro. Medido em Histórias & Mistérios: 9.544
+vídeos lidos, **1 aprovado**, e das 48 frentes de busca só 1 chegou a rodar.
+Agora a fatia da busca fica **reservada** desde o começo, e o freio de retorno
+fraco recomeça a cada fase: cada uma prova sozinha que paga.
+
+Depois disso, com o mesmo orçamento: Psicologia 36, Hábitos 23, Finanças 41,
+Tech & IA 21 — onde antes eram 0, 0, 0 e 2.
+
+**2. `mystery` não casava com `mysteries`.** Plural inglês de `y` vira `ies`, e
+a regra só aceitava `s`/`es`. Metade dos títulos em inglês está no plural.
+Todas as palavras inglesas viraram raiz (`myster*`, `disappear*`, `vanish*`,
+`haunt*`), e o espanhol — que tinha quase nada — ganhou as suas
+(`inexplicabl*`, `desaparici*`, `sin resolver`).
+
+**3. Duas entradas da lista pegando a MESMA palavra contavam como duas.**
+`secret*` e `secreto*` casam os dois com "amigo secreto", e isso dava as duas
+fracas que o nicho pede: um amigo secreto de fim de ano entrava em Histórias &
+Mistérios. Agora a conta é por palavra **do título**, não por entrada da lista.
+
+Também saíram de "forte" dois rabos de clickbait que valiam sozinhos —
+`what happened to` (trazia um short de comédia indiano com 19M de views) e
+`caught on camera`. Viraram fracos, que precisam de companhia.
+
+### O filtro de views era o último corte
+
+Dos 124 vídeos de Psicologia que o app lê num dia, **1 chega a 1 milhão de
+views**. O padrão de fábrica era 1M+, e ele sozinho esvaziava a tela depois de
+todo o resto funcionar. O padrão passou a ser 100K+ — o que interessa aqui é o
+multiplicador, não o número absoluto.
+
+E o aviso de feed magro deixou de só apontar: agora ele traz o botão que
+**solta aquele filtro** e repeneira o que já está no disco, sem gastar cota.
 
 ### "Todos" agora mostra vídeo de cada nicho
 

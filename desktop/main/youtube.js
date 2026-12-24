@@ -118,25 +118,38 @@ const NICHOS = [
         'unsolved disappearances documentary', 'deep sea unexplained mysteries',
         'lost civilizations documentary', 'dark historical events', 'declassified historical mysteries'],
     },
+    // pt / es / en lado a lado: o feed puxa do mundo todo, e ate agora so o
+    // portugues estava bem servido. "Misterios Inexplicables Reales" tinha uma
+    // palavra na lista e caía; "The Alien Mysteries" tinha zero, porque
+    // 'mystery' nao casa com 'mysteries' - plural ingles de y vira ies, e por
+    // isso toda palavra inglesa aqui virou raiz.
     fortes: ['caso real', 'crime real', 'historia real', 'caso arquivado', 'caso nao resolvido',
-      'nunca foi encontrad*', 'desaparecimento de', 'serial killer', 'o que aconteceu com',
+      'nunca foi encontrad*', 'desaparecimento de', 'serial killer',
       'caso que chocou', 'civilizac* perdid*', 'civilizac* desaparecid*', 'cidade* abandonad*',
       'vilarejo* abandonad*', 'sem tripulacao', 'navio fantasma', 'arquivo* secreto*',
       'documento* secreto*', 'experimento* historico*', 'fotografia* misterios*',
       'personagen* esquecid*', 'manuscrito* proibid*', 'arqueologia inexplicavel',
       'segredo* da* piramide*', 'ilha* proibida*', 'lugar proibido',
-      'true story', 'untold story', 'mystery explained', 'what happened to',
-      'unsolved', 'unexplained', 'true crime', 'lost civilization*', 'declassified',
-      'ancient myster*', 'mystery documentary', 'disappearance*', 'abandoned city',
-      'ghost ship', 'cold case', 'dark history', 'forbidden island'],
+      'caso* real*', 'sin resolver', 'sin explicacion', 'desaparici* de',
+      'civilizacion* perdid*', 'ciudad* abandonad*', 'archivo* secreto*',
+      'true story', 'untold story', 'myster* explained', 'myster* solved',
+      'unsolv*', 'unexplain*', 'true crime', 'lost civilization*', 'declassified',
+      'ancient myster*', 'myster* documentary', 'disappearance*', 'abandoned cit*',
+      'ghost ship', 'cold case*', 'dark history', 'forbidden island'],
     fracos: ['misterio*', 'assassinato', 'morte', 'policia', 'crime', 'corpo', 'desaparecid*',
-      'desapareceu', 'sumiu', 'enigma', 'assombrad*', 'sobrenatural', 'inexplicavel',
+      'desapareceu', 'sumiu', 'enigma*', 'assombrad*', 'sobrenatural', 'inexplicav*',
       'suspeito', 'investigacao', 'testemunha', 'arquivo', 'caso', 'antiguidade',
       'ruina', 'tumba', 'farao', 'oculto', 'proibid*', 'sombri*', 'esquecid*',
-      'segredo', 'documentario', 'historia', 'abandonad*', 'curiosidade', 'piramide',
+      'segredo*', 'documentario', 'historia', 'abandonad*', 'curiosidade', 'piramide',
       'manuscrito', 'arqueologia', 'experimento', 'civilizacao', 'navio', 'ilha',
-      'mystery', 'secret', 'ancient', 'missing', 'vanished', 'haunted', 'documentary',
-      'forgotten', 'ruin', 'tomb', 'pharaoh', 'buried', 'untold'],
+      'lenda*', 'conspiracao', 'teoria da conspiracao', 'o que aconteceu com',
+      'inexplicabl*', 'desapareci*', 'desaparici*', 'embrujad*', 'leyenda*',
+      'secreto*', 'antigua*', 'ocurrio', 'sucedio', 'arqueolog*',
+      'myster*', 'secret*', 'ancient', 'missing', 'vanish*', 'haunt*', 'documentar*',
+      'forgotten', 'ruin*', 'tomb*', 'pharaoh*', 'buried', 'untold', 'disappear*',
+      'conspirac*', 'cover-up', 'coverup', 'legend*', 'creep*', 'chilling', 'eerie',
+      'paranormal', 'what happened to', 'archaeolog*', 'excavat*', 'uncovered',
+      'caught on camera', 'real footage'],
     fora: ['mansao misterio', 'liga misterio', 'desenho', 'infantil', 'brincadeira',
       'resolvendo misterios', 'caca palavras', 'atividades', 'escape room',
       'minecraft', 'roblox', 'gta', 'among us', 'free fire'] },
@@ -244,24 +257,31 @@ const escaparRegex = (s) => String(s).replace(/[.+?^${}()|[\]\\]/g, '\\$&');
  * Usado pelo nicho e pela palavra-chave que o usuario digita: as duas peneiras
  * casam igual, senao o mesmo termo valeria num lugar e nao no outro.
  */
-function baterContra(titulo) {
+function ondeBate(titulo) {
   const alvo = semAcento(titulo || '');
   // raiz vira curinga; o resto do termo e literal
   const comRaiz = (t) => t.split('*').map(escaparRegex).join('[a-z0-9]*');
+  const limpo = (m) => String(m || '').replace(/^[^a-z0-9]+|[^a-z0-9]+$/g, '');
   return (t) => {
     const termo = semAcento(t).trim();
-    if (termo.replace(/\*/g, '').length < 2) return false;
+    if (termo.replace(/\*/g, '').length < 2) return '';
     if (termo.includes(' ')) {
       // expressao sem raiz: basta aparecer inteira
-      if (!termo.includes('*')) return alvo.includes(termo);
+      if (!termo.includes('*')) return alvo.includes(termo) ? termo : '';
       // com raiz no meio: "civilizac* perdid*" pega civilizacoes perdidas
-      return new RegExp(comRaiz(termo)).test(alvo);
+      return limpo(alvo.match(new RegExp(comRaiz(termo)))?.[0]);
     }
     if (termo.endsWith('*')) {
-      return new RegExp(`(^|[^a-z0-9])${comRaiz(termo.slice(0, -1))}[a-z0-9]*`).test(alvo);
+      return limpo(alvo.match(new RegExp(`(^|[^a-z0-9])${comRaiz(termo.slice(0, -1))}[a-z0-9]*`))?.[0]);
     }
-    return new RegExp(`(^|[^a-z0-9])${escaparRegex(termo)}(s|es)?([^a-z0-9]|$)`).test(alvo);
+    return limpo(alvo.match(new RegExp(`(^|[^a-z0-9])${escaparRegex(termo)}(s|es)?([^a-z0-9]|$)`))?.[0]);
   };
+}
+
+/** O mesmo teste, so dizendo sim ou nao. */
+function baterContra(titulo) {
+  const onde = ondeBate(titulo);
+  return (t) => Boolean(onde(t));
 }
 
 /**
@@ -284,8 +304,46 @@ function limparPalavras(palavras) {
   return limpas;
 }
 
+// palavrinha que nao diz nada sozinha, e que nao pode contar como acerto
+const PARADAS = new Set([
+  'de', 'da', 'do', 'das', 'dos', 'e', 'o', 'a', 'os', 'as', 'em', 'no', 'na',
+  'um', 'uma', 'que', 'com', 'para', 'por', 'ao', 'the', 'of', 'and', 'or',
+  'in', 'on', 'to', 'for', 'is', 'it', 'an', 'el', 'la', 'los', 'las', 'y',
+]);
+
+/**
+ * Frase que o USUARIO digitou nao exige casamento exato.
+ *
+ * Este foi o bug que matou a primeira versao: o usuario colou os termos de
+ * busca do nicho ("mystery documentary full", "lost civilizations
+ * documentary") e o feed voltou vazio, porque so passaria um titulo que fosse
+ * literalmente aquela frase. Termo de busca e uma coisa; titulo e outra.
+ *
+ * Agora conta quantas palavras da frase aparecem no titulo, em qualquer
+ * ordem, e cobra METADE delas, nunca menos que duas:
+ *
+ *   "buraco negro"                 as duas       -> Buracos negros explicados
+ *   "mystery documentary full"     duas de tres  -> ... | Full Documentary
+ *   "deep sea unexplained mysteries" duas de quatro
+ *
+ * Frase com asterisco continua exata: ali o usuario escreveu um desenho e e
+ * esse desenho que ele quer. A lista do nicho tambem continua exata - ela foi
+ * escrita para filtrar titulo, e afrouxar ela traria o lixo de volta.
+ */
+function casaComFrase(bate, frase) {
+  const partes = semAcento(frase).split(/[^a-z0-9*]+/).filter((p) => p && !PARADAS.has(p));
+  if (partes.length < 2) return bate(frase);
+  const acertos = partes.filter((p) => bate(p)).length;
+  return acertos >= Math.min(partes.length, Math.max(2, Math.ceil(partes.length / 2)));
+}
+
 /**
  * O titulo tem alguma das palavras que o usuario pediu? Basta UMA.
+ *
+ * Antes do titulo, porem, vale a busca: video que o YouTube devolveu QUANDO
+ * procuramos por aquela palavra ja e resposta dela. Era o segundo lado do
+ * mesmo bug - a gente pagava 100 de cota para perguntar e depois jogava a
+ * resposta fora porque o titulo nao repetia a pergunta.
  *
  * A lista do nicho nao entra aqui: a palavra digitada e mais especifica que o
  * nicho, e exigir as duas nao sobra nada.
@@ -298,7 +356,17 @@ function limparPalavras(palavras) {
 function casaComPalavras(item, palavras) {
   if (!palavras || !palavras.length) return true;
   const bate = baterContra(item.titulo || '');
-  if (!palavras.some(bate)) return false;
+
+  const veioDaBusca = (item.achadoPor || []).map(semAcento);
+  const respondeu = (t) => {
+    const termo = semAcento(t);
+    if (veioDaBusca.includes(termo)) return true;
+    // o asterisco nao vai para a busca do YouTube: compara sem ele
+    const semEstrela = termo.replace(/\*/g, ' ').replace(/\s+/g, ' ').trim();
+    return semEstrela ? veioDaBusca.includes(semEstrela) : false;
+  };
+
+  if (!palavras.some((t) => respondeu(t) || (t.includes(' ') && !t.includes('*') ? casaComFrase(bate, t) : bate(t)))) return false;
 
   // Pediu alguma palavra desse mundo? Entao e nele que ele quer cavar, e o
   // corte inteiro sai do caminho - cortar "clipe oficial" de quem pediu
@@ -334,12 +402,22 @@ function casaComNicho(item, nicho, foraExtra = []) {
 
   // Palavra fraca sozinha nao vale. "RESOLVENDO MISTERIOS" tem so uma e e
   // vlog infantil; "O MISTERIO DA MORTE" tem duas e e o que o usuario quer.
-  const fracas = (nicho.fracos || []).filter(bate);
-  return fracas.length >= 2;
+  //
+  // Conta palavra do TITULO, nao entrada da lista: 'secret*' e 'secreto*'
+  // pegam a mesma palavra de "amigo secreto", e contando entradas isso virava
+  // duas fracas e um amigo secreto entrava em Historias & Misterios.
+  const onde = ondeBate(item.titulo || '');
+  const distintas = new Set((nicho.fracos || []).map(onde).filter(Boolean));
+  return distintas.size >= 2;
 }
 
 // o que nunca e nenhum destes cinco nichos, por mais que a palavra apareca
-const FORA_DE_TODOS = ['musica', 'clipe oficial', 'trailer', 'gameplay', 'minecraft', 'roblox', 'free fire', 'lyric'];
+// Filme inteiro de outra pessoa nao e formato que se refaz: entrou pela busca
+// ("A Piano Tune Exposed A Cold Blooded Killer | Cuttputlli", "Antakshari |
+// Full Movie") num teste de Historias & Misterios e nao serve para nada aqui.
+const FORA_DE_TODOS = ['musica', 'clipe oficial', 'trailer', 'gameplay', 'minecraft',
+  'roblox', 'free fire', 'lyric', 'full movie', 'filme completo', 'pelicula completa',
+  'full episode', 'episodio completo', 'full length movie'];
 
 const PAISES = [
   { id: 'todos', nome: 'Todos os países', bandeira: '🌎' },
@@ -862,7 +940,7 @@ async function descobrir(opcoes, chave, { aoProgresso, aoLote } = {}) {
   };
 
   /** Mede um punhado de videos, buscando os canais que ainda nao conhecemos. */
-  async function processar(videos, regiao) {
+  async function processar(videos, regiao, achadoPor = '') {
     const novos = videos.filter((v) => v.id && !vistos.has(v.id));
     for (const v of novos) vistos.add(v.id);
     if (!novos.length) return [];
@@ -896,6 +974,9 @@ async function descobrir(opcoes, chave, { aoProgresso, aoLote } = {}) {
         idioma: v.snippet?.defaultAudioLanguage || v.snippet?.defaultLanguage || '',
         pais: c?.snippet?.country || regiao || '',
         url: 'https://www.youtube.com/watch?v=' + v.id,
+        // qual palavra digitada trouxe este video. Quem veio da busca por uma
+        // palavra ja e resposta dela: nao precisa provar de novo no titulo.
+        achadoPor: achadoPor ? [achadoPor] : [],
         tamanhoCanal: tamanhoDoCanal(m.inscritos),
 
         // Isto tudo ja vinha na mesma resposta e era jogado fora. Guardar nao
@@ -917,7 +998,14 @@ async function descobrir(opcoes, chave, { aoProgresso, aoLote } = {}) {
     // Tudo que foi MEDIDO fica, nao so o que passou nos filtros de agora.
     // Sao os mesmos videos que o proximo nicho ia mandar baixar de novo: o
     // feed le 1.187 e guarda 16, e os outros 1.171 voltavam para o lixo.
-    for (const i of medidos) if (!medidosDoDia.has(i.id)) medidosDoDia.set(i.id, i);
+    for (const i of medidos) {
+      const antes = medidosDoDia.get(i.id);
+      if (!antes) { medidosDoDia.set(i.id, i); continue; }
+      // o mesmo video achado por duas palavras responde pelas duas
+      if (i.achadoPor?.length) {
+        antes.achadoPor = [...new Set([...(antes.achadoPor || []), ...i.achadoPor])];
+      }
+    }
 
     const passaram = medidos.filter((i) => passaNoFiltro(i, regras));
 
@@ -993,6 +1081,22 @@ async function descobrir(opcoes, chave, { aoProgresso, aoLote } = {}) {
 
   const jaVarridos = new Set();
 
+  // ----------------------------------- a reserva da busca dirigida ------
+  //
+  // No maximo 6 paginas de busca por pesquisa, venha o orcamento que vier.
+  // Seis paginas sao 300 videos de um lugar onde as fontes baratas nao chegam;
+  // passar disso e pagar caro pelo que o acervo traz por 2.
+  const tetoDeBusca = Math.min(6 * CUSTO_BUSCA, Math.max(CUSTO_BUSCA, Math.round(orcamento * 0.4)));
+
+  // E essa fatia fica GUARDADA. As duas primeiras fases sao genericas: elas
+  // leem o que esta em alta no mundo, e num nicho estreito quase nada disso
+  // serve. Elas comiam o orcamento inteiro e a busca dirigida - a unica que
+  // alcanca video do nicho - comecava sem dinheiro. Medido em "Histórias &
+  // Mistérios": 9.544 videos lidos, 1 aprovado, e das 48 frentes de busca so
+  // 1 chegou a rodar.
+  const vaiBuscarDirigido = Boolean(termo || palavrasAlvo.length || nichoDePalavra || catAlvo);
+  const tetoDoBarato = vaiBuscarDirigido ? Math.max(0, orcamento - tetoDeBusca) : orcamento;
+
   // ------------------------------------------- freio de retorno fraco ----
   //
   // Nicho estreito nunca enche o alvo, e sem freio a busca cava ate o
@@ -1005,6 +1109,18 @@ async function descobrir(opcoes, chave, { aoProgresso, aoLote } = {}) {
   let marcoQuota = 0;
   let marcoAprovados = 0;
   let freio = '';
+
+  /**
+   * O freio e POR FASE. Ele existe para o nicho estreito nao torrar a cota nas
+   * fases genericas - mas era justamente quando elas secavam que ele impedia a
+   * busca dirigida de comecar, que e a fase que ia resolver. Cada fase ganha o
+   * seu pedaco para provar que paga.
+   */
+  function recomecarOFreio() {
+    marcoQuota = quota;
+    marcoAprovados = aprovados.length;
+    freio = '';
+  }
 
   function cavarAindaPaga() {
     if (freio) return false;
@@ -1024,7 +1140,7 @@ async function descobrir(opcoes, chave, { aoProgresso, aoLote } = {}) {
   const acervoDoCanal = new Map();
 
   async function varrerAcervo(quantos, pulo) {
-    if (parou || aprovados.length >= alvo || quota >= orcamento || !cavarAindaPaga()) return;
+    if (parou || aprovados.length >= alvo || quota >= tetoDoBarato || !cavarAindaPaga()) return;
     fase = 'acervo';
     feitas = 0;
 
@@ -1042,7 +1158,7 @@ async function descobrir(opcoes, chave, { aoProgresso, aoLote } = {}) {
     contar();
 
     await emParalelo(canais.map((canalId) => async (fila) => {
-      if (parou || aprovados.length >= alvo || quota >= orcamento || !cavarAindaPaga()) { fila.length = 0; return; }
+      if (parou || aprovados.length >= alvo || quota >= tetoDoBarato || !cavarAindaPaga()) { fila.length = 0; return; }
 
       let ids = [];
       try {
@@ -1126,16 +1242,13 @@ async function descobrir(opcoes, chave, { aoProgresso, aoLote } = {}) {
   // ela comer o orcamento inteiro num feed magro e o que matava a cota do dia:
   // damos a ela uma fatia, e o resto fica para as fontes baratas e para as
   // proximas pesquisas de hoje.
-  // No maximo 6 paginas de busca por pesquisa, venha o orcamento que vier.
-  // Seis paginas sao 300 videos de um lugar onde as fontes baratas nao chegam;
-  // passar disso e pagar caro pelo que o acervo traz por 2.
-  const tetoDeBusca = Math.min(6 * CUSTO_BUSCA, Math.max(CUSTO_BUSCA, Math.round(orcamento * 0.4)));
   let gastoEmBusca = 0;
   const cobrarBusca = (n) => { gastoEmBusca += n; quota += n; };
 
   if (!parou && aprovados.length < alvo && quota < orcamento) {
     fase = 'catalogo';
     feitas = 0;
+    recomecarOFreio();
 
     // uma frente de busca por pais x categoria-alvo; a cada rodada todas avancam
     // uma pagina, para o resultado vir espalhado e nao todo de um pais so
@@ -1234,7 +1347,7 @@ async function descobrir(opcoes, chave, { aoProgresso, aoLote } = {}) {
             }, chave, { cobrar });
             const itens = d.items || [];
             lidos += itens.length;
-            await processar(itens, frente.regiao);
+            await processar(itens, frente.regiao, frente.q || '');
           } catch (erro) {
             if (erro.motivo === 'quotaExceeded' && !soDasBuscas(erro.message)) {
               parou = erro.message;
