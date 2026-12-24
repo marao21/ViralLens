@@ -261,6 +261,50 @@ ou clicar duas vezes em "parecidos" no mesmo vídeo, não custa nada.
 Vídeo por id não é guardado de propósito: custa 1 de cota por 50, quase nunca se
 repete, e guardar só incharia o arquivo.
 
+## O acervo do dia
+
+A busca **lê** mais de mil vídeos e **mostra** algumas dezenas: o resto não
+passou nos filtros daquele momento. Esses outros iam para o lixo — e eram
+baixados de novo, pagos de novo, no nicho seguinte.
+
+Agora tudo que foi medido fica em `acervo-do-dia.json`. Ao trocar de nicho, o
+app **peneira esse acervo antes de tocar na rede**, com a mesma regra que a
+busca usa. Zero de cota, instantâneo. O rodapé diz de onde veio:
+
+```
+240 peneirados dos 240 que já foram lidos hoje · nenhuma cota gasta · Recarregar para cavar mais
+```
+
+Só vai à rede quando a peneira vem magra (menos de 12 vídeos) ou quando você
+clica em **Recarregar**.
+
+O acervo **esvazia junto com a cota**, no mesmo fuso que o YouTube usa para
+zerar o teto: ele vale exatamente enquanto a cota que o pagou. Teto de 6.000
+vídeos, para o arquivo não crescer sem fim.
+
+### Com a cota estourada, a tela não fica vazia
+
+Quando a busca falha — cota no teto, internet caída, chave recusada — o app
+peneira o acervo do dia antes de mostrar o aviso. Testado com a cota em
+9.000/10.000: trocar entre cinco nichos devolveu 40 vídeos em cada um, sem
+gastar nada e sem nenhum erro na tela.
+
+### O freio de retorno fraco
+
+Nicho estreito nunca enche o alvo de 400 vídeos, e sem freio a busca cavava até
+o orçamento de 3.000 acabar. Medido: `Todos` gastava ~130 porque enchia o alvo
+na primeira lista; `Histórias & Mistérios` gastava **3.000 para trazer 45
+vídeos**.
+
+Agora, a cada 500 de cota gastos, o app confere o que isso rendeu. Se vieram
+menos de 20 vídeos novos, ele para e explica:
+
+> Parei de cavar: as últimas 500 de cota trouxeram só 8 vídeos. Esse nicho tem
+> pouco vídeo mesmo, e o resto da sua cota fica para outra busca.
+
+Na simulação com os números reais: nicho largo segue até os 3.000 e traz 2.400
+vídeos; nicho estreito para em 500.
+
 ## Painel do nicho: só o que foi contado
 
 No Explorar, embaixo do diagnóstico por nicho. **Não passa por IA e não gasta

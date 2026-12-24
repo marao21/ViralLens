@@ -462,6 +462,50 @@ function falaOIdioma(item, idiomas) {
   return idiomas.includes(raiz);
 }
 
+/**
+ * As regras que um video precisa cumprir, tiradas dos filtros da tela.
+ *
+ * Fica fora da busca de proposito: a peneira do acervo do dia usa ESTA MESMA
+ * conta. Se cada uma tivesse a sua, a tela mostraria um numero ao trocar de
+ * nicho e outro ao recarregar, e ninguem ia entender por que.
+ */
+function regrasDoFiltro({ nicho = 'todos', pais = 'todos', duracao = 'qualquer', canal = 'todos', views = 'qualquer', dias = 90 } = {}) {
+  const escolhido = nicho === 'todos' ? null : NICHOS.find((n) => n.id === nicho);
+  const [durMin, durMax] = DURACOES[duracao] || DURACOES.qualquer;
+  const [subMin, subMax] = CANAIS[canal] || CANAIS.todos;
+  return {
+    catAlvo: escolhido?.categoria || null,
+    termosDoNicho: escolhido?.termos || null,
+    foraDoNicho: escolhido?.termos ? [...FORA_DE_TODOS, ...(escolhido.fora || [])] : [],
+    durMin, durMax, subMin, subMax,
+    viewsMin: VIEWS[views] ?? 0,
+    idiomasAlvo: pais === 'todos' ? null : (IDIOMAS_DO_PAIS[pais] || null),
+    desdeQuando: dias ? Date.now() - dias * 86400000 : 0,
+  };
+}
+
+function passaNoFiltro(i, r) {
+  return !i.provavelAnuncio
+    && (r.termosDoNicho
+      ? casaComNicho(i, r.termosDoNicho, r.foraDoNicho)
+      : (!r.catAlvo || String(i.categoria) === r.catAlvo))
+    && falaOIdioma(i, r.idiomasAlvo)
+    && i.segundos >= r.durMin && i.segundos < r.durMax
+    && i.inscritos >= r.subMin && i.inscritos < r.subMax
+    && i.views >= r.viewsMin
+    && (!r.desdeQuando || !i.publicadoEm || Date.parse(i.publicadoEm) >= r.desdeQuando);
+}
+
+/**
+ * Peneira o que ja foi lido hoje, sem tocar na rede e sem gastar um ponto de
+ * cota. E o que faz trocar de nicho ser de graca: os videos ja estao aqui.
+ */
+function peneirar(itens, opcoes = {}) {
+  const r = regrasDoFiltro(opcoes);
+  const passaram = (itens || []).filter((i) => i && i.id && passaNoFiltro(i, r));
+  return ordenar(passaram, opcoes.ordem || 'outlier');
+}
+
 async function descobrir(opcoes, chave, { aoProgresso, aoLote } = {}) {
   const {
     nicho = 'todos',
@@ -487,22 +531,16 @@ async function descobrir(opcoes, chave, { aoProgresso, aoLote } = {}) {
   let canaisRestantes = 0;
 
   const regioes = pais === 'todos' ? REGIOES_AMPLAS : [pais];
-  const nichoEscolhido = nicho === 'todos' ? null : NICHOS.find((n) => n.id === nicho);
-  const catAlvo = nichoEscolhido?.categoria || null;
   // Nicho por palavra nao exige a categoria: caso real tanto aparece em
   // Entretenimento quanto em Noticias. A categoria so guia de onde puxar.
-  const termosDoNicho = nichoEscolhido?.termos || null;
-  const foraDoNicho = termosDoNicho ? [...FORA_DE_TODOS, ...(nichoEscolhido.fora || [])] : [];
+  const regras = regrasDoFiltro(opcoes);
+  const { catAlvo, termosDoNicho, foraDoNicho, idiomasAlvo } = regras;
   const categorias = nicho === 'todos' ? CATEGORIAS_AMPLAS : [null, catAlvo];
 
-  const [durMin, durMax] = DURACOES[duracao] || DURACOES.qualquer;
-  const [subMin, subMax] = CANAIS[canal] || CANAIS.todos;
-  const viewsMin = VIEWS[views] ?? 0;
-
-  // so filtra por idioma quando o usuario escolheu um pais
-  const idiomasAlvo = pais === 'todos' ? null : (IDIOMAS_DO_PAIS[pais] || null);
-
   const vistos = new Set(jaVistos);
+
+  // O acervo do dia: todo video que passou pela regua, aprovado ou nao.
+  const medidosDoDia = new Map();
   const aprovados = [];
   const canaisConhecidos = new Map();
 
@@ -596,15 +634,12 @@ async function descobrir(opcoes, chave, { aoProgresso, aoLote } = {}) {
 
     anuncios += medidos.filter((i) => i.provavelAnuncio).length;
 
-    const passaram = medidos.filter((i) =>
-      !i.provavelAnuncio &&
-      (termosDoNicho ? casaComNicho(i, termosDoNicho, foraDoNicho) : (!catAlvo || String(i.categoria) === catAlvo)) &&
-      falaOIdioma(i, idiomasAlvo) &&
-      i.segundos >= durMin && i.segundos < durMax &&
-      i.inscritos >= subMin && i.inscritos < subMax &&
-      i.views >= viewsMin &&
-      (!desdeQuando || !i.publicadoEm || Date.parse(i.publicadoEm) >= desdeQuando)
-    );
+    // Tudo que foi MEDIDO fica, nao so o que passou nos filtros de agora.
+    // Sao os mesmos videos que o proximo nicho ia mandar baixar de novo: o
+    // feed le 1.187 e guarda 16, e os outros 1.171 voltavam para o lixo.
+    for (const i of medidos) if (!medidosDoDia.has(i.id)) medidosDoDia.set(i.id, i);
+
+    const passaram = medidos.filter((i) => passaNoFiltro(i, regras));
 
     for (const i of medidos) {
       if (!i.canalId || i.multiplicador == null) continue;
@@ -678,13 +713,38 @@ async function descobrir(opcoes, chave, { aoProgresso, aoLote } = {}) {
 
   const jaVarridos = new Set();
 
+  // ------------------------------------------- freio de retorno fraco ----
+  //
+  // Nicho estreito nunca enche o alvo, e sem freio a busca cava ate o
+  // orcamento acabar. Medido: trocar para "Histórias & Mistérios" torrava
+  // 3.000 de cota para trazer 45 videos, enquanto "Todos" gastava 130 porque
+  // enchia o alvo na primeira lista. O freio confere, a cada pedaco de cota,
+  // se cavar ainda esta pagando.
+  const PEDACO = 500;
+  const MINIMO = 20;
+  let marcoQuota = 0;
+  let marcoAprovados = 0;
+  let freio = '';
+
+  function cavarAindaPaga() {
+    if (freio) return false;
+    if (quota - marcoQuota < PEDACO) return true;
+    const rendeu = aprovados.length - marcoAprovados;
+    marcoQuota = quota;
+    marcoAprovados = aprovados.length;
+    if (rendeu >= MINIMO) return true;
+    freio = `Parei de cavar: as últimas ${PEDACO} de cota trouxeram ${rendeu === 0 ? 'nenhum vídeo novo' : `só ${rendeu} vídeo${rendeu === 1 ? '' : 's'}`}. `
+      + 'Esse nicho tem pouco vídeo mesmo, e o resto da sua cota fica para outra busca.';
+    return false;
+  }
+
   // O que a varredura do acervo descobriu sobre cada canal: quantas views ele
   // costuma fazer e de quantos em quantos dias posta. Sai de graca da mesma
   // resposta que ja era baixada, e so era jogada fora.
   const acervoDoCanal = new Map();
 
   async function varrerAcervo(quantos, pulo) {
-    if (parou || aprovados.length >= alvo || quota >= orcamento) return;
+    if (parou || aprovados.length >= alvo || quota >= orcamento || !cavarAindaPaga()) return;
     fase = 'acervo';
     feitas = 0;
 
@@ -702,7 +762,7 @@ async function descobrir(opcoes, chave, { aoProgresso, aoLote } = {}) {
     contar();
 
     await emParalelo(canais.map((canalId) => async (fila) => {
-      if (parou || aprovados.length >= alvo || quota >= orcamento) { fila.length = 0; return; }
+      if (parou || aprovados.length >= alvo || quota >= orcamento || !cavarAindaPaga()) { fila.length = 0; return; }
 
       let ids = [];
       try {
@@ -818,7 +878,7 @@ async function descobrir(opcoes, chave, { aoProgresso, aoLote } = {}) {
     for (let rodada = 0; rodada < RODADAS; rodada++) {
       const vivas = frentes.filter((f) => !f.fim);
       // cada pagina de busca custa 100: so vale comecar se os 100 couberem
-      if (!vivas.length || parou || aprovados.length >= alvo ||
+      if (!vivas.length || parou || aprovados.length >= alvo || !cavarAindaPaga() ||
           quota + CUSTO_BUSCA > orcamento || gastoEmBusca + CUSTO_BUSCA > tetoDeBusca) break;
 
       await emParalelo(vivas.map((frente) => async (fila) => {
@@ -951,6 +1011,10 @@ async function descobrir(opcoes, chave, { aoProgresso, aoLote } = {}) {
     proximoCanal: canaisPulados + jaVarridos.size,
     // quanto o guardado poupou nesta rodada: e o que faz a cota durar o dia
     aproveitado,
+    // tudo que foi lido hoje, para o acervo do dia; trocar de nicho vive disto
+    medidos: [...medidosDoDia.values()],
+    // avisou que parou de cavar porque nao estava mais rendendo
+    freio,
     bateuOrcamento: !parou && quota >= orcamento && aprovados.length < alvo,
   };
 }
@@ -1389,6 +1453,7 @@ module.exports = {
   parecidos,
   palavrasChave,
   NICHOS, PAISES, DURACOES, CANAIS, VIEWS,
+  peneirar, regrasDoFiltro, passaNoFiltro,
   descobrir, porLink, testarChave, extrairId, medir, duracaoEmSegundos, tamanhoDoCanal,
   ErroYouTube,
   usarCache,

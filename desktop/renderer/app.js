@@ -204,6 +204,7 @@ function avisar(seletor, mensagem, acao) {
 // --- a tela enche enquanto a varredura roda -------------------------------
 
 const naTela = new Set();   // ids que ja entraram no feed
+let notasDoFreio = '';      // o aviso de que a busca parou por nao render
 let puloProfundo = 0;       // de onde a proxima busca profunda comeca
 let proximoCanal = 0;       // de que canal o acervo continua no "Carregar mais"
 let canaisRestantes = 0;    // quantos canais ainda tem acervo por varrer
@@ -330,12 +331,60 @@ async function porNaTelaOGuardado() {
   return true;
 }
 
+/**
+ * Peneira o que ja foi lido hoje, com os filtros de agora. Nao vai a rede e
+ * nao gasta um ponto de cota: o app le mais de mil videos por busca e guarda
+ * poucos; estes aqui sao os outros, que antes eram baixados de novo a cada
+ * troca de nicho.
+ */
+async function porNaTelaOAcervo({ minimo = 12 } = {}) {
+  const p = estado.prefs;
+  let r = null;
+  try {
+    r = await api.peneirarAcervo({
+      nicho: p.nicho, pais: p.pais, duracao: p.duracao,
+      canal: p.canal, views: p.views, ordem: p.ordem, dias: p.dias,
+    });
+  } catch { r = null; }
+  if (!r || !r.ok || !Array.isArray(r.itens) || r.itens.length < minimo) return false;
+
+  estado.itens = [];
+  naTela.clear();
+  $('#lista-videos').innerHTML = '';
+  sentinela.remove();
+  for (const v of r.itens.slice(0, 600)) {
+    if (!v || !v.id || naTela.has(v.id)) continue;
+    naTela.add(v.id);
+    estado.itens.push(v);
+  }
+  proximoCanal = 0;
+  canaisRestantes = 0;
+  puloProfundo = 0;
+  montarFiltros();
+  ordenarEPintar();
+  pintarRecriar();
+  $('#rodape-feed').classList.remove('oculto');
+  $('#contagem').textContent = `${estado.itens.length} vídeos no feed`;
+  $('#btn-mais').textContent = 'Carregar mais';
+  $('#btn-mais').disabled = false;
+  $('#nota-quota').textContent =
+    `${fmt.format(r.itens.length)} peneirados dos ${fmt.format(r.lidosHoje)} que já foram lidos hoje`
+    + ' · nenhuma cota gasta · Recarregar para cavar mais';
+  atualizarCota();
+  return true;
+}
+
 async function buscar({ mais = false, profundo = false, forcar = false } = {}) {
   if (estado.carregando) return;
 
   // Abrir o app ou trocar de filtro nao pode custar cota: se ja existe feed
   // guardado para essa combinacao, ele volta para a tela e pronto.
   if (!mais && !profundo && !forcar && await porNaTelaOGuardado()) return;
+
+  // Sem feed guardado para esta combinacao, ainda da para nao gastar nada: o
+  // acervo do dia tem o que as outras buscas ja leram. So vai a rede se a
+  // peneira vier magra, ou se o usuario pedir Recarregar.
+  if (!mais && !profundo && !forcar && await porNaTelaOAcervo()) return;
 
   estado.carregando = true;
   $('#btn-mais').disabled = true;
@@ -383,17 +432,27 @@ async function buscar({ mais = false, profundo = false, forcar = false } = {}) {
   montarFiltros();
 
   if (!r.ok && !estado.itens.length) {
-    avisar('#aviso-explorar', r.mensagem, (r.motivo === 'semChave' || r.motivo === 'semIA')
-      ? { rotulo: 'Abrir Configurações', aoClicar: () => irPara('config') }
-      : null);
+    // Cota estourada, internet caida, chave recusada: antes de deixar a tela
+    // vazia com um aviso vermelho, mostramos o que ja foi lido hoje. Com a
+    // cota no teto e exatamente isto que salva o resto do dia.
+    const salvou = await porNaTelaOAcervo({ minimo: 1 });
+    avisar('#aviso-explorar',
+      salvou ? `${r.mensagem} Enquanto isso, peneirei o que já tinha sido lido hoje.` : r.mensagem,
+      (r.motivo === 'semChave' || r.motivo === 'semIA')
+        ? { rotulo: 'Abrir Configurações', aoClicar: () => irPara('config') }
+        : null);
     return;
   }
   if (!r.ok || r.aviso) avisar('#aviso-explorar', r.aviso || r.mensagem);
+  // o freio nao e erro: e economia, e vai na linha da cota
+  if (r.freio) notasDoFreio = r.freio;
 
   if (!estado.itens.length) {
     // So culpa os filtros quando nao houve problema nenhum. Chave recusada ou
     // internet caida tambem terminam com zero video, e dizer "afrouxe os
     // filtros" nessa hora manda o usuario para o lado errado.
+    // a busca nao achou nada agora, mas o dia inteiro pode ter achado
+    if (await porNaTelaOAcervo({ minimo: 1 })) return;
     if (!r.aviso) {
       avisar('#aviso-explorar',
         'Nenhum vídeo passou por esses filtros. Afrouxe as views mínimas, abra a duração ou escolha Todos os países.');
@@ -431,6 +490,7 @@ async function buscar({ mais = false, profundo = false, forcar = false } = {}) {
   if (r.anuncios) notas.push(`${r.anuncios} descartados por parecerem anúncio pago (views aos milhões, quase nenhum like)`);
   if (r.bateuOrcamento) notas.push('o orçamento desta busca acabou antes de encher — clique de novo para continuar de onde parou');
   if (r.buscaBloqueada) notas.push('a cota de BUSCAS do dia acabou (ela é separada da geral); o resto das fontes continua valendo');
+  if (notasDoFreio) { notas.push(notasDoFreio); notasDoFreio = ''; }
   $('#nota-quota').textContent = notas.join(' · ');
   pintarCota(r.cota);
 

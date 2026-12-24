@@ -67,6 +67,7 @@ const salvosFile = () => path.join(dataDir(), 'salvos.json');
 const cacheFile = () => path.join(dataDir(), 'cache-ia.json');
 const cacheYoutubeFile = () => path.join(dataDir(), 'cache-youtube.json');
 const feedsFile = () => path.join(dataDir(), 'feeds.json');
+const acervoFile = () => path.join(dataDir(), 'acervo-do-dia.json');
 
 
 // ------------------------------------------------------- hyperframes ----
@@ -500,7 +501,10 @@ ipcMain.handle('yt:descobrir', async (_e, filtros) => {
       aoLote: (itens) => avisar('feed:lote', itens),
     });
     gastarCota(r.quota);
-    return { ok: true, ...r, orcamentoUsado: orcamento, cota: estadoDaCota(prefs) };
+    // tudo que foi lido entra no acervo do dia, inclusive o que nao passou
+    await guardarNoAcervo(r.medidos);
+    const { medidos: _lidos, ...semOsMedidos } = r;
+    return { ok: true, ...semOsMedidos, orcamentoUsado: orcamento, cota: estadoDaCota(prefs) };
   } catch (erro) {
     // mesmo quebrando no meio, o que ja foi gasto precisa ser contado
     // Chave errada nao chegou a gastar nada; quebrar no meio da varredura sim.
@@ -1322,6 +1326,57 @@ ipcMain.handle('tarefa:cancelar', (_e, id) => matar(id || 'profunda'));
 // ve a idade dele escrita no rodape.
 
 const FEEDS_GUARDADOS = 8;
+
+// ------------------------------------------------- o acervo do dia -------
+//
+// Todo video que a busca LEU hoje fica aqui, aprovado ou nao. O feed le mais
+// de mil e mostra algumas dezenas; o resto ia para o lixo e era baixado de
+// novo no nicho seguinte. Agora o nicho seguinte peneira isto aqui de graca.
+//
+// Esvazia junto com a cota, no mesmo fuso que o YouTube usa para zerar o teto:
+// o acervo vale exatamente enquanto a cota que o pagou.
+
+const ACERVO_MAXIMO = 6000;
+
+function lerAcervo() {
+  const hoje = diaDoPacifico();
+  let d = {};
+  try { d = JSON.parse(fs.readFileSync(acervoFile(), 'utf-8')); } catch { d = {}; }
+  if (d.dia !== hoje || !Array.isArray(d.itens)) return { dia: hoje, itens: [], em: 0 };
+  return { dia: hoje, itens: d.itens, em: Number(d.em) || 0 };
+}
+
+async function guardarNoAcervo(medidos) {
+  if (!Array.isArray(medidos) || !medidos.length) return;
+  const a = lerAcervo();
+  const porId = new Map(a.itens.map((i) => [i.id, i]));
+  for (const i of medidos) if (i && i.id) porId.set(i.id, i);
+
+  // os mais recentes ficam; o arquivo nao pode crescer sem fim
+  const itens = [...porId.values()].slice(-ACERVO_MAXIMO);
+  try {
+    await fsp.mkdir(dataDir(), { recursive: true });
+    await gravarJson(acervoFile(), { dia: a.dia, em: Date.now(), itens });
+  } catch { /* nao poder guardar nao estraga a busca */ }
+}
+
+/** Peneira o acervo do dia com os filtros da tela. Nao toca na rede. */
+ipcMain.handle('acervo:peneirar', (_e, filtros) => {
+  const a = lerAcervo();
+  if (!a.itens.length) return { ok: false, vazio: true, lidosHoje: 0 };
+  const itens = youtube.peneirar(a.itens, filtros || {});
+  return { ok: true, itens, lidosHoje: a.itens.length, em: a.em };
+});
+
+ipcMain.handle('acervo:estado', () => {
+  const a = lerAcervo();
+  return { lidosHoje: a.itens.length, em: a.em };
+});
+
+ipcMain.handle('acervo:esquecer', async () => {
+  try { await fsp.rm(acervoFile(), { force: true }); } catch { /* ja nao existe */ }
+  return { ok: true };
+});
 
 ipcMain.handle('feed:ler', async (_e, assinatura) => {
   if (!assinatura) return null;
