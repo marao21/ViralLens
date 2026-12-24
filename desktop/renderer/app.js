@@ -3363,7 +3363,7 @@ api.aoAndarVideo((linha) => {
 });
 
 $('#btn-meu-video').addEventListener('click', async () => {
-  if (!videoEscolhido) return;
+  if (!videoEscolhido) { $('#arq-video').click(); return; }
   const b = $('#btn-meu-video');
   b.disabled = true;
   b.textContent = 'Olhando o vídeo...';
@@ -3581,7 +3581,9 @@ ligarEscolha('#arq-capa', '#previa-capa', '#texto-capa', 'capa', () => { $('#btn
 
 $('#btn-capa').addEventListener('click', async () => {
   const esc = escolhidas.capa;
-  if (!esc) return;
+  // Botao desligado parece ligado nesta tela: fica verde, so mais apagado.
+  // Entao ele nunca fica desligado — sem arquivo, ele abre o seletor.
+  if (!esc) { $('#arq-capa').click(); return; }
   const b = $('#btn-capa');
   b.disabled = true; b.textContent = 'Olhando a capa...';
   const r = await api.auditoriaDeCapa(esc.imagem, {
@@ -3638,7 +3640,8 @@ ligarEscolha('#arq-a', '#previa-a', '#texto-a', 'a', prontoParaAb);
 ligarEscolha('#arq-b', '#previa-b', '#texto-b', 'b', prontoParaAb);
 
 $('#btn-ab').addEventListener('click', async () => {
-  if (!escolhidas.a || !escolhidas.b) return;
+  if (!escolhidas.a) { $('#arq-a').click(); return; }
+  if (!escolhidas.b) { $('#arq-b').click(); return; }
   const b = $('#btn-ab');
   b.disabled = true; b.textContent = 'Comparando...';
   const r = await api.testeDeCapas(escolhidas.a.imagem, escolhidas.b.imagem, {
@@ -3754,7 +3757,7 @@ $('#arq-studio').addEventListener('change', async () => {
 });
 
 $('#btn-studio').addEventListener('click', async () => {
-  if (!escolhidas.studio.length) return;
+  if (!escolhidas.studio.length) { $('#arq-studio').click(); return; }
   const b = $('#btn-studio');
   b.disabled = true; b.textContent = 'Lendo os prints...';
   const r = await api.lerPrintsDoStudio(

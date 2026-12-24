@@ -199,6 +199,9 @@ async function pedir(url, opcoes, nomeDoProvedor) {
  */
 const CEGOS = new Set();
 
+// o teto de saida que cada modelo ja recusou passar, aprendido do proprio erro
+const TETO_DE_SAIDA = new Map();
+
 async function gerarEm(prompt, cfg, { json = true, temperatura = 0.7, maxTokens = 16384, imagem = null, promptSemImagem = null } = {}) {
   // Uma imagem ou varias no mesmo pedido: o teste A/B de capas manda duas.
   let fotos = imagem ? (Array.isArray(imagem) ? imagem.filter(Boolean) : [imagem]) : [];
@@ -269,10 +272,17 @@ async function gerarEm(prompt, cfg, { json = true, temperatura = 0.7, maxTokens 
       ? prompt + '\n\nResponda em JSON puro, sem texto em volta.'
       : prompt;
 
+    // Cada modelo tem o seu teto de saida: o Groq recusa acima de 4.096 e
+    // devolve erro em vez de cortar. Quando um ja recusou, lembramos o teto
+    // dele e nem tentamos de novo.
+    const chaveDoModelo = `${prov.id}:${modelo}`;
+    const tetoLembrado = TETO_DE_SAIDA.get(chaveDoModelo);
+    const tokensDaVez = tetoLembrado ? Math.min(maxTokens, tetoLembrado) : maxTokens;
+
     const corpo = {
       model: modelo,
       temperature: temperatura,
-      max_tokens: maxTokens,
+      max_tokens: tokensDaVez,
       messages: [{
         role: 'user',
         content: fotos.length
@@ -304,9 +314,21 @@ async function gerarEm(prompt, cfg, { json = true, temperatura = 0.7, maxTokens 
       const m = erro.message || '';
 
       // os modelos de raciocinio da OpenAI trocaram max_tokens por max_completion_tokens
-      if (/max_tokens/i.test(m)) {
+      if (/max_tokens/i.test(m) && !/less than or equal|menor ou igual/i.test(m)) {
         delete corpo.max_tokens;
-        corpo.max_completion_tokens = maxTokens;
+        corpo.max_completion_tokens = tokensDaVez;
+        d = await pedir(`${base}/chat/completions`, {
+          method: 'POST', headers: cabecalhos, body: JSON.stringify(corpo),
+        }, prov.nome);
+
+      // Teto de saida proprio do provedor. A mensagem traz o numero: em vez de
+      // quebrar na cara do usuario, obedecemos e guardamos para a proxima.
+      } else if (/max_(completion_)?tokens/i.test(m) && /less than or equal|menor ou igual/i.test(m)) {
+        const achou = m.match(/(?:less than or equal to|menor ou igual a)\D{0,3}(\d{3,7})/i);
+        const teto = Math.max(256, Math.min(tokensDaVez, Number(achou?.[1]) || 4096));
+        TETO_DE_SAIDA.set(chaveDoModelo, teto);
+        if (corpo.max_completion_tokens) corpo.max_completion_tokens = teto;
+        else corpo.max_tokens = teto;
         d = await pedir(`${base}/chat/completions`, {
           method: 'POST', headers: cabecalhos, body: JSON.stringify(corpo),
         }, prov.nome);
@@ -376,11 +398,100 @@ function fila(cfg) {
 
   return [
     escolhido,
-    // primeiro quem ja tem chave guardada
-    ...resto.filter((p) => temChave(p.id) && !p.semChave).map((p) => p.id),
-    // por ultimo os que rodam na propria maquina, se estiverem ligados
+    // De graca primeiro, sempre. So quando nenhum gratuito responder e que o
+    // app encosta no que cobra — antes, qualquer provedor com chave entrava
+    // na frente, e um pago podia ser chamado tendo gratuito disponivel.
+    ...resto.filter((p) => deGraca(p) && temChave(p.id) && !p.semChave).map((p) => p.id),
+    // os que rodam na sua maquina nao custam nem chave
     ...resto.filter((p) => p.semChave).map((p) => p.id),
+    // por ultimo, e so se precisar, o que cobra
+    ...resto.filter((p) => !deGraca(p) && temChave(p.id)).map((p) => p.id),
   ];
+}
+
+/** Quem tem camada gratuita de verdade, pelo que esta na ficha do provedor. */
+const deGraca = (p) => /gr[áa]tis/i.test(p?.preco || '');
+
+// a lista de modelos de cada provedor, para nao perguntar a mesma coisa
+// varias vezes na mesma sessao
+const MODELOS_LEMBRADOS = new Map();
+
+async function modelosDe(cfg, id) {
+  if (MODELOS_LEMBRADOS.has(id)) return MODELOS_LEMBRADOS.get(id);
+  let lista = [];
+  try {
+    const r = await listarModelos({ ...cfg, provedor: id });
+    lista = r.ok ? r.modelos : [];
+  } catch { lista = []; }
+  MODELOS_LEMBRADOS.set(id, lista);
+  return lista;
+}
+
+/**
+ * Quem vai OLHAR as cenas.
+ *
+ * O modelo da vez pode ser cego — allam-2-7b nao aceita imagem. Antes disso
+ * derrubava tudo no Gemini na hora. Agora o app vasculha os modelos do proprio
+ * provedor gratuito, e dos outros gratuitos, atras de um que enxergue; so
+ * depois cai no Gemini, e so por ultimo no que cobra.
+ */
+async function casaQueEnxerga(cfg) {
+  const daVez = resolver(cfg);
+
+  // 1. o que o usuario escolheu, se ele mesmo enxergar
+  if (daVez.prov.tipo === 'gemini' && daVez.chave) return { prov: daVez.prov, alvo: daVez, modelo: daVez.modelo, trocado: false };
+  if (daVez.prov.tipo === 'openai' && daVez.base && daVez.modelo && enxerga(daVez.modelo) === true) {
+    return { prov: daVez.prov, alvo: daVez, modelo: daVez.modelo, trocado: false };
+  }
+
+  // 2. varre as casas na ordem da fila: gratis primeiro, pago no fim. Dentro
+  //    de cada uma, procura QUALQUER modelo que enxergue, nao so o escolhido.
+  for (const id of fila({ ...cfg, revezar: true })) {
+    const prov = acharProvedor(id);
+    if (!prov || prov.id === 'custom') continue;
+    const alvo = resolver({ ...cfg, provedor: id });
+    if (!alvo.chave && !prov.semChave) continue;
+
+    let achado = enxerga(alvo.modelo) === true ? alvo.modelo : '';
+    if (!achado && prov.tipo === 'gemini') achado = alvo.modelo;   // o Gemini enxerga em toda linha
+    if (!achado) {
+      const lista = await modelosDe(cfg, id);
+      achado = lista.find((m) => enxerga(m) === true) || '';
+    }
+    if (!achado) continue;
+    return { prov, alvo, modelo: achado, trocado: true, daVez };
+  }
+  return null;
+}
+
+function recadoDaTroca(daVez, prov, modelo) {
+  return `${daVez.prov.nome} (${daVez.modelo || 'sem modelo'}) não aceita imagem. `
+    + `Quem vai olhar é ${prov.nome} (${modelo})`
+    + (deGraca(prov) ? ', que é gratuito.' : ' — o único com visão entre as suas chaves, e ele é pago.');
+}
+
+/** O ambiente que o rea-video precisa para enxergar as cenas. */
+async function acharOlho(cfg) {
+  const daVez = resolver(cfg);
+  const casa = await casaQueEnxerga(cfg);
+
+  if (!casa) {
+    return {
+      ok: false, trocado: false, ambiente: {},
+      aviso: `${daVez.prov.nome} (${daVez.modelo || 'sem modelo'}) não aceita imagem, e não achei nenhum modelo com visão `
+        + 'nas chaves que você guardou. A autópsia roda só com a medição: ela acerta render, código, tela e frame '
+        + 'parado, mas fica fraca justo em separar filmado de IA.',
+    };
+  }
+
+  const aviso = casa.trocado ? recadoDaTroca(daVez, casa.prov, casa.modelo) : '';
+  if (casa.prov.tipo === 'gemini') {
+    return { ok: true, trocado: casa.trocado, aviso, ambiente: { GEMINI_API_KEY: casa.alvo.chave } };
+  }
+  return {
+    ok: true, trocado: casa.trocado, aviso,
+    ambiente: { REA_VLM_BASE_URL: casa.alvo.base, REA_VLM_API_KEY: casa.alvo.chave || 'sem-chave', REA_VLM_MODEL: casa.modelo },
+  };
 }
 
 /**
@@ -1854,19 +1965,21 @@ Responda neste JSON:
 // provedor escolhido nao enxerga, caimos no Gemini, e sem Gemini o card diz
 // que nao da, em vez de inventar.
 
-function cfgQueEnxerga(cfg) {
-  const { prov, modelo } = resolver(cfg);
-  if (prov.tipo === 'gemini' || enxerga(modelo) === true) return { cfg, trocado: false, aviso: '' };
+async function cfgQueEnxerga(cfg) {
+  const daVez = resolver(cfg);
+  const casa = await casaQueEnxerga(cfg);
 
-  const chaveGemini = String((cfg?.chaves || {}).gemini || '').trim();
-  if (!chaveGemini) {
-    throw new ErroIA(`${prov.nome} (${modelo}) não aceita imagem, e não há chave do Gemini guardada. `
-      + 'Sem alguém que enxergue, esta leitura seria chute: escolha um modelo com visão nas Configurações.');
+  if (!casa) {
+    throw new ErroIA(`${daVez.prov.nome} (${daVez.modelo || 'sem modelo'}) não aceita imagem, e não achei nenhum `
+      + 'modelo com visão nas suas chaves. Sem alguém que enxergue, esta leitura seria chute: '
+      + 'escolha um modelo com visão nas Configurações.');
   }
+  if (!casa.trocado) return { cfg, trocado: false, aviso: '' };
+
   return {
-    cfg: { ...cfg, provedor: 'gemini' },
+    cfg: { ...cfg, provedor: casa.prov.id, modelos: { ...(cfg.modelos || {}), [casa.prov.id]: casa.modelo } },
     trocado: true,
-    aviso: `${prov.nome} (${modelo}) não enxerga imagem: quem olhou a capa foi o Gemini.`,
+    aviso: recadoDaTroca(daVez, casa.prov, casa.modelo),
   };
 }
 
@@ -1876,7 +1989,7 @@ const rotuloDeCapa = (n) => (n >= 68 ? 'Capa forte'
 
 /** Auditoria de uma capa real, olhada como ela aparece no feed do celular. */
 async function auditoriaDeCapa(imagem, cfg, { titulo = '', nicho = '', referencia = null, arquivo = {}, medida = null, padrao = null } = {}) {
-  const visao = cfgQueEnxerga(cfg);
+  const visao = await cfgQueEnxerga(cfg);
   const acima = Number(arquivo.bytes || 0) > 2 * 1024 * 1024;
 
   const pedido = `${INSTRUCAO}
@@ -1966,7 +2079,7 @@ De 3 a 5 correções, da mais grave para a menos grave.`;
 
 /** Duas capas e dois títulos brigando no mesmo feed. */
 async function testeDeCapas(capaA, capaB, cfg, { tituloA = '', tituloB = '', nicho = '' } = {}) {
-  const visao = cfgQueEnxerga(cfg);
+  const visao = await cfgQueEnxerga(cfg);
 
   const pedido = `${INSTRUCAO}
 
@@ -2017,7 +2130,7 @@ Responda neste JSON:
 
 /** Os prints do Studio: o unico lugar de onde CTR e retencao reais podem vir. */
 async function lerPrintsDoStudio(imagens, cfg, { contexto = '' } = {}) {
-  const visao = cfgQueEnxerga(cfg);
+  const visao = await cfgQueEnxerga(cfg);
   const quantos = imagens.length;
 
   const pedido = `${INSTRUCAO}
@@ -2187,7 +2300,7 @@ const rotuloDeChance = (n) => (n >= 65 ? 'Alto potencial'
 
 async function auditarMeuVideo(medida, quadros, cfg, { titulo = '', nicho = '', roteiro = '', canais = '', referencia = null } = {}) {
   const semQuadros = !quadros.length;
-  const visao = semQuadros ? { cfg, aviso: '' } : cfgQueEnxerga(cfg);
+  const visao = semQuadros ? { cfg, aviso: '' } : await cfgQueEnxerga(cfg);
   const mencoes = arrobas(canais);
 
   const pedido = `${INSTRUCAO}
@@ -2402,7 +2515,7 @@ module.exports = {
   autopsiaCompleta, inteligenciaProfunda, buscaBrasileira, manualDeAngulo,
   planoBrasilPorNicho, notaDeCtr, radarDeNicho, estrategista,
   PROVEDORES, acharProvedor, resolver,
-  gerar, listarModelos, testar, ambienteParaRea, temIA,
+  gerar, listarModelos, testar, ambienteParaRea, acharOlho, temIA,
   autopsia, anguloVencedor, diagnosticoDeNicho, autopsiaProfunda,
   cortesParaShorts, paraMmSs, paraSegundos,
   kitDePublicacao, arrobas, tagsEmLinha, medirGancho, legendasSrt,

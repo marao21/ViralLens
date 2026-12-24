@@ -1253,15 +1253,17 @@ ipcMain.handle('ia:profunda', async (_e, video) => {
   if (!fs.existsSync(path.join(saidaRea, 'breakdown.json'))) {
     avisar('log', { id, fluxo: 'out', linha: '>> quebrando o vídeo cena a cena' });
     const args = ['-m', 'rea_video', 'decompose', arquivo, '-o', saidaRea, '--lang', prefs.idiomaRelatorio || 'en'];
-    const ambienteVlm = ia.ambienteParaRea(prefs);
-    const trocouDeOlho = ambienteVlm.REA_VLM_TROCADO === '1';
-    delete ambienteVlm.REA_VLM_TROCADO;   // marca nossa, o rea-video nao usa
+    // Procura quem enxerga: o modelo da vez, depois qualquer modelo com visao
+    // das casas gratuitas, e so entao o que cobra. Antes isto caia direto no
+    // Gemini assim que o modelo escolhido fosse cego.
+    const olho = await ia.acharOlho(prefs);
+    const ambienteVlm = { ...olho.ambiente };
+    const trocouDeOlho = olho.trocado;
     const usarVlm = prefs.usarVlmNoRea && Object.keys(ambienteVlm).length > 0;
     args.push(usarVlm ? '--vlm' : '--no-vlm');
 
     // o usuario precisa saber quem vai olhar as cenas, antes de esperar minutos
-    const quem = ia.quemVaiEnxergar(prefs);
-    if (quem.aviso) avisar('log', { id, fluxo: trocouDeOlho ? 'out' : 'err', linha: '>> ' + quem.aviso });
+    if (olho.aviso) avisar('log', { id, fluxo: olho.ok ? 'out' : 'err', linha: '>> ' + olho.aviso });
     if (!usarVlm && prefs.usarVlmNoRea) {
       avisar('log', { id, fluxo: 'err', linha: '>> rodando SEM leitura de imagem: filmado x IA fica incerto' });
     }

@@ -261,6 +261,63 @@ ou clicar duas vezes em "parecidos" no mesmo vídeo, não custa nada.
 Vídeo por id não é guardado de propósito: custa 1 de cota por 50, quase nunca se
 repete, e guardar só incharia o arquivo.
 
+## Grátis primeiro, sempre
+
+A ordem de revezamento entre as IAs passou a ser:
+
+1. o provedor que você escolheu
+2. os **gratuitos** com chave guardada
+3. os que rodam na sua máquina (Ollama, LM Studio)
+4. só então os **pagos**
+
+Antes, qualquer provedor com chave entrava em segundo lugar — então um pago
+podia ser chamado existindo gratuito disponível.
+
+### Quem vai olhar a imagem
+
+Modelo cego recebendo imagem descreveria uma capa que nunca viu, e isso é pior
+que não responder. Antes, o app caía direto no Gemini assim que o modelo da vez
+fosse cego:
+
+```
+>> Groq (allam-2-7b) não aceita imagem; quem vai olhar as cenas é o Gemini.
+```
+
+Agora ele **procura um modelo com visão dentro da própria casa gratuita** —
+perguntando a lista de modelos ao provedor, não por nome chutado no código — e
+percorre as outras gratuitas antes de encostar no que cobra. A tela diz quem
+acabou olhando e se é grátis:
+
+```
+>> Groq (allam-2-7b) não aceita imagem. Quem vai olhar é Google Gemini
+   (gemini-3-flash-preview), que é gratuito.
+```
+
+Vale para a autópsia profunda, o auditor de capa, o teste A/B, os prints do
+Studio e o auditor do seu vídeo — todos usam a mesma caçada.
+
+### O teto de saída de cada modelo
+
+O Groq recusa pedidos acima de 4.096 tokens de saída, e o erro aparecia cru na
+tela do usuário:
+
+```
+`max_completion_tokens` must be less than or equal to `4096`
+```
+
+Agora o app lê o número na própria mensagem, repete o pedido dentro do teto e
+guarda o limite daquele modelo para não tropeçar de novo.
+
+### Botão que não faz nada é pior que botão apagado
+
+Nos cards de capa, teste A/B, prints e vídeo, o botão ficava desabilitado até
+você escolher um arquivo. Só que botão desabilitado nesta tela continua verde,
+só com metade da opacidade — parece clicável. Quem clicava não via nada
+acontecer e concluía que o card estava quebrado.
+
+Agora o botão nunca fica desligado: **sem arquivo escolhido, ele abre o
+seletor**.
+
 ## O acervo do dia
 
 A busca **lê** mais de mil vídeos e **mostra** algumas dezenas: o resto não
