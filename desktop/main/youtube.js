@@ -201,8 +201,19 @@ class ErroYouTube extends Error {
   }
 }
 
+/**
+ * Uma chave solta tambem serve: vira carteira de uma chave so. Assim nenhuma
+ * das dezenas de chamadas deste arquivo precisou mudar.
+ */
+function carteiraDe(chave) {
+  if (chave && typeof chave === 'object' && typeof chave.atual === 'function') return chave;
+  return { atual: () => String(chave || ''), trocar: () => false, gastou: () => {}, quantas: chave ? 1 : 0 };
+}
+
 async function chamar(caminho, parametros, chave, opcoes = {}) {
-  if (!chave) throw new ErroYouTube('Falta a chave da YouTube Data API.', 0, 'semChave');
+  const bolso = carteiraDe(chave);
+  const aChave = bolso.atual();
+  if (!aChave) throw new ErroYouTube('Falta a chave da YouTube Data API.', 0, 'semChave');
 
   // Resposta ainda no prazo: devolve sem pagar nada. 'cobrar' so e chamado
   // quando a requisicao de fato sai, entao a cota conta o que foi gasto.
@@ -220,14 +231,15 @@ async function chamar(caminho, parametros, chave, opcoes = {}) {
   // entrasse depois, todas passariam na conferencia do teto ao mesmo tempo.
   const preco = precoDe(caminho);
   if (opcoes.cobrar) opcoes.cobrar(preco);
+  bolso.gastou(preco);
   // chamada que o Google recusa na porta nao consome cota: o que foi cobrado volta
-  const devolver = () => { if (opcoes.cobrar) opcoes.cobrar(-preco); };
+  const devolver = () => { if (opcoes.cobrar) opcoes.cobrar(-preco); bolso.gastou(-preco); };
 
   const url = new URL(BASE + caminho);
   for (const [k, v] of Object.entries(parametros)) {
     if (v !== undefined && v !== null && v !== '') url.searchParams.set(k, String(v));
   }
-  url.searchParams.set('key', chave);
+  url.searchParams.set('key', aChave);
 
   let resposta;
   try {
@@ -250,6 +262,12 @@ async function chamar(caminho, parametros, chave, opcoes = {}) {
     // Recusa de porta (chave errada, API desligada, pedido malformado) nao
     // desconta da cota do dia. Cota estourada, sim: essa fica cobrada.
     if (motivo !== 'quotaExceeded' && motivo !== 'rateLimitExceeded') devolver();
+
+    // Chave no teto e ainda ha outra na carteira: passa a bola e refaz a
+    // mesma chamada. O usuario nao precisa saber que a chave virou.
+    if (motivo === 'quotaExceeded' && bolso.trocar()) {
+      return chamar(caminho, parametros, bolso, opcoes);
+    }
 
     throw new ErroYouTube(mensagem, resposta.status, motivo);
   }

@@ -1400,7 +1400,6 @@ $('#btn-testar-ia').addEventListener('click', async () => {
 });
 
 const CAMPOS = {
-  '#cfg-youtube': 'youtubeApiKey',
   '#cfg-orcamento': 'orcamento',
   '#cfg-alvo': 'alvo',
   '#cfg-python': 'pythonPath',
@@ -1446,10 +1445,23 @@ $('#btn-testar-yt').addEventListener('click', async () => {
   b.disabled = true;
   e.className = 'estado';
   e.textContent = 'testando...';
-  const r = await api.testarChaveYoutube($('#cfg-youtube').value.trim());
+  const lista = chavesNaTela();
+  if (!lista.length) {
+    b.disabled = false;
+    e.className = 'estado ruim';
+    e.textContent = 'cole ao menos uma chave';
+    return;
+  }
+  const fora = [];
+  for (let i = 0; i < lista.length; i += 1) {
+    const r = await api.testarChaveYoutube(lista[i]);
+    if (!r.ok) fora.push(`a ${i + 1}ª: ${r.mensagem}`);
+  }
   b.disabled = false;
-  e.className = 'estado ' + (r.ok ? 'ok' : 'ruim');
-  e.textContent = r.ok ? 'funcionando' : r.mensagem;
+  e.className = 'estado ' + (fora.length ? 'ruim' : 'ok');
+  e.textContent = fora.length
+    ? fora.join(' · ')
+    : (lista.length > 1 ? `as ${lista.length} chaves funcionam · teto somado de ${fmt.format(lista.length * 10000)} por dia` : 'funcionando');
 });
 
 // ============================================================== inicio ===
@@ -1458,6 +1470,7 @@ async function carregarAmbiente() {
   estado.ambiente = await api.checarAmbiente();
   estado.prefs = estado.ambiente.prefs;
   aplicarPrefs();
+  montarChaves(estado.prefs.chavesYoutube?.length ? estado.prefs.chavesYoutube : [estado.prefs.youtubeApiKey || '']);
   aplicarIdentidade();
   pintarProvedores();
   pintarCamposDaIA();
@@ -2421,13 +2434,20 @@ function pintarCota(c) {
   barra.style.width = (usado * 100).toFixed(1) + '%';
   barra.className = 'cota-barra' + (usado >= 0.85 ? ' alta' : usado >= 0.6 ? ' media' : '');
 
+  const varias = (c.chaves || 1) > 1;
   $('#cota-texto').textContent = c.sobra > 0
     ? `cota hoje: ${fmt.format(c.gasto)} / ${fmt.format(c.teto)}`
+      + (varias ? ` · chave ${c.emUso} de ${c.chaves}` : '')
     : 'cota do dia esgotada';
   caixa.title = c.sobra > 0
-    ? `Ainda dá para gastar ${fmt.format(c.sobra)} hoje. ${fmt.format(c.reserva)} ficam reservados para análise de vídeo. Zera à meia-noite do Pacífico.`
-    : 'O teto do dia acabou. Ele volta à meia-noite no horário do Pacífico.';
+    ? `Ainda dá para gastar ${fmt.format(c.sobra)} hoje. ${fmt.format(c.reserva)} ficam reservados para análise de vídeo. `
+      + (varias
+        ? `São ${c.chaves} chaves de ${fmt.format(c.tetoPorChave)} cada: ${(c.porChave || []).map((x) => `…${x.fim}: ${fmt.format(x.gasto)}`).join(' · ')}. `
+        : '')
+      + 'Zera à meia-noite do Pacífico.'
+    : 'O teto do dia acabou em todas as suas chaves. Ele volta à meia-noite no horário do Pacífico.';
   caixa.classList.remove('oculto');
+  if ($('#chaves-youtube')) pintarOrdemDasChaves(c);
 }
 
 async function atualizarCota() {
@@ -3886,6 +3906,78 @@ async function acharMeuNicho() {
 
 $('#btn-meu-canal').addEventListener('click', acharMeuNicho);
 $('#campo-meu-canal').addEventListener('keydown', (e) => { if (e.key === 'Enter') acharMeuNicho(); });
+
+// ===================================================== chaves do YouTube ===
+// Cada projeto do Google Cloud tem o seu teto de 10.000 por dia. Quem cria
+// dois projetos tem duas chaves e 20.000: o app usa a primeira ate o Google
+// dizer que acabou e passa para a seguinte sozinho, sem o usuario perceber.
+
+function chavesNaTela() {
+  return $$('#chaves-youtube input').map((i) => i.value.trim()).filter(Boolean);
+}
+
+function gravarChaves() {
+  const lista = [...new Set(chavesNaTela())];
+  gravar('chavesYoutube', lista);
+  // a primeira continua no campo antigo, para versao velha do app nao quebrar
+  gravar('youtubeApiKey', lista[0] || '');
+}
+
+function linhaDeChave(valor = '') {
+  const linha = criar('div', 'campo-linha');
+
+  const campo = document.createElement('input');
+  campo.type = 'password';
+  campo.placeholder = 'AIza...';
+  campo.value = valor;
+  campo.addEventListener('input', gravarChaves);
+  linha.appendChild(campo);
+
+  const tirar = criar('button', 'botao-pequeno perigo', '×');
+  tirar.type = 'button';
+  tirar.title = 'tirar esta chave';
+  tirar.onclick = () => {
+    linha.remove();
+    gravarChaves();
+    if (!$('#chaves-youtube').children.length) linhaDeChave('');
+    pintarOrdemDasChaves();
+  };
+  linha.appendChild(tirar);
+
+  $('#chaves-youtube').appendChild(linha);
+  porOlho(campo);          // o olho vale em cada linha, nao só na primeira
+  pintarOrdemDasChaves();
+  return campo;
+}
+
+/** Diz, em cada linha, a ordem de uso e quanto aquela chave já gastou hoje. */
+function pintarOrdemDasChaves(cota) {
+  const linhas = Array.from($('#chaves-youtube').children);
+  linhas.forEach((linha, i) => {
+    let etiqueta = linha.querySelector('.ordem-da-chave');
+    if (!etiqueta) {
+      etiqueta = criar('span', 'ordem-da-chave');
+      linha.insertBefore(etiqueta, linha.firstChild);
+    }
+    const dela = (cota?.porChave || [])[i];
+    etiqueta.textContent = String(i + 1) + (linhas.length > 1 ? '' : '');
+    etiqueta.title = dela
+      ? `chave …${dela.fim} · ${fmt.format(dela.gasto)} de ${fmt.format(dela.teto)} gastos hoje`
+      : (i === 0 ? 'a primeira a ser usada' : 'entra quando a anterior acabar');
+    etiqueta.className = 'ordem-da-chave' + (dela?.acabou ? ' acabou' : '');
+  });
+}
+
+function montarChaves(lista) {
+  $('#chaves-youtube').innerHTML = '';
+  const todas = (Array.isArray(lista) && lista.length) ? lista : [''];
+  for (const k of todas) linhaDeChave(k);
+}
+
+$('#btn-mais-chave').addEventListener('click', (e) => {
+  e.preventDefault();
+  linhaDeChave('').focus();
+});
 
 // ===================================== diagnóstico do canal inteiro ======
 // A nota e o veredito vêm da conta, não do humor do modelo. O que está em

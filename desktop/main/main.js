@@ -132,19 +132,43 @@ function diaDoPacifico(quando = new Date()) {
   }).format(quando);
 }
 
+/**
+ * As chaves do YouTube, na ordem em que serao usadas.
+ *
+ * Cada projeto do Google Cloud tem o seu proprio teto de 10.000 por dia, entao
+ * duas chaves de projetos diferentes valem 20.000. O campo antigo, de uma
+ * chave so, continua valendo e entra como a primeira da lista.
+ */
+function chavesDoYoutube(prefs) {
+  const p = prefs || lerPrefs();
+  const lista = Array.isArray(p.chavesYoutube) ? p.chavesYoutube : [];
+  const todas = [...lista, p.youtubeApiKey]
+    .map((k) => String(k || '').trim())
+    .filter(Boolean);
+  return [...new Set(todas)];
+}
+
+// A chave inteira ja mora no prefs.json; na contabilidade guardamos so o
+// rabicho, que basta para separar uma da outra sem repetir o segredo.
+const rabicho = (chave) => String(chave || '').slice(-8);
+
+const TETO_DE_UMA_CHAVE = (prefs) => Number((prefs || lerPrefs()).cotaDiaria) || 10000;
+
 function lerCota() {
   const hoje = diaDoPacifico();
   let d = {};
   try { d = JSON.parse(fs.readFileSync(cotaFile(), 'utf-8')); } catch { d = {}; }
-  if (d.dia !== hoje) return { dia: hoje, gasto: 0, chamadas: 0 };
-  return { dia: hoje, gasto: Number(d.gasto) || 0, chamadas: Number(d.chamadas) || 0 };
+  if (d.dia !== hoje) return { dia: hoje, porChave: {} };
+
+  // arquivo do formato antigo, de uma chave so: vira a conta da primeira
+  if (!d.porChave && (d.gasto || d.chamadas)) {
+    const primeira = rabicho(chavesDoYoutube()[0] || 'unica');
+    return { dia: hoje, porChave: { [primeira]: { gasto: Number(d.gasto) || 0, chamadas: Number(d.chamadas) || 0 } } };
+  }
+  return { dia: hoje, porChave: d.porChave || {} };
 }
 
-function gastarCota(unidades) {
-  const n = Math.max(0, Math.round(Number(unidades) || 0));
-  const c = lerCota();
-  c.gasto += n;
-  c.chamadas += 1;
+function gravarCota(c) {
   try {
     fs.mkdirSync(dataDir(), { recursive: true });
     fs.writeFileSync(cotaFile(), JSON.stringify(c), 'utf-8');
@@ -152,12 +176,80 @@ function gastarCota(unidades) {
   return c;
 }
 
-/** Quanto ainda da para gastar hoje, ja descontada a reserva. */
+const gastoDe = (c, chave) => Number(c.porChave[rabicho(chave)]?.gasto) || 0;
+
+/** A primeira chave que ainda tem espaco hoje. */
+function chaveComEspaco(prefs, { usarReserva = false } = {}) {
+  const p = prefs || lerPrefs();
+  const c = lerCota();
+  const teto = TETO_DE_UMA_CHAVE(p);
+  const reserva = usarReserva ? 0 : (Number(p.reservaDeCota) || 0);
+  const todas = chavesDoYoutube(p);
+  // a reserva vale para o conjunto, nao para cada chave: so pesa na ultima
+  return todas.find((k, i) => {
+    const folga = teto - gastoDe(c, k) - (i === todas.length - 1 ? reserva : 0);
+    return folga > 0;
+  }) || todas[0] || '';
+}
+
+function gastarCota(unidades, chave) {
+  const n = Math.max(0, Math.round(Number(unidades) || 0));
+  const alvo = chave || chaveComEspaco(null, { usarReserva: true });
+  const c = lerCota();
+  const fp = rabicho(alvo);
+  const antes = c.porChave[fp] || { gasto: 0, chamadas: 0 };
+  c.porChave[fp] = { gasto: antes.gasto + n, chamadas: antes.chamadas + 1 };
+  return gravarCota(c);
+}
+
+/** Lanca de uma vez o que cada chave gastou numa busca. */
+function gastarPorChave(mapa) {
+  if (!mapa || !mapa.size) return lerCota();
+  const c = lerCota();
+  for (const [chave, n] of mapa) {
+    const fp = rabicho(chave);
+    const antes = c.porChave[fp] || { gasto: 0, chamadas: 0 };
+    c.porChave[fp] = { gasto: Math.max(0, antes.gasto + Math.round(n)), chamadas: antes.chamadas + 1 };
+  }
+  return gravarCota(c);
+}
+
+/**
+ * A carteira que o motor usa: enquanto uma chave tiver espaco ela e a da vez,
+ * e quando o Google disser que acabou a proxima assume sozinha.
+ */
+function carteiraDoYoutube(prefs, { usarReserva = false } = {}) {
+  const p = prefs || lerPrefs();
+  const c = lerCota();
+  const teto = TETO_DE_UMA_CHAVE(p);
+  const reserva = usarReserva ? 0 : (Number(p.reservaDeCota) || 0);
+  const todas = chavesDoYoutube(p);
+  const vivas = todas.filter((k, i) => teto - gastoDe(c, k) - (i === todas.length - 1 ? reserva : 0) > 0);
+  const fila = vivas.length ? vivas : todas.slice(0, 1);
+
+  let i = 0;
+  const gasto = new Map();
+  return {
+    atual: () => fila[i] || '',
+    trocar() { i += 1; return i < fila.length; },
+    gastou(n) {
+      const k = fila[i];
+      if (k) gasto.set(k, (gasto.get(k) || 0) + n);
+    },
+    fechar: () => gasto,
+    quantas: fila.length,
+    sobrando: () => fila.length - i,
+  };
+}
+
+/** Quanto ainda da para gastar hoje, somando as chaves e tirando a reserva. */
 function sobraDeCota(prefs, { usarReserva = false } = {}) {
   const p = prefs || lerPrefs();
-  const teto = Number(p.cotaDiaria) || 10000;
+  const teto = TETO_DE_UMA_CHAVE(p);
   const reserva = usarReserva ? 0 : (Number(p.reservaDeCota) || 0);
-  return Math.max(0, teto - lerCota().gasto - reserva);
+  const c = lerCota();
+  const total = chavesDoYoutube(p).reduce((soma, k) => soma + Math.max(0, teto - gastoDe(c, k)), 0);
+  return Math.max(0, total - reserva);
 }
 
 /**
@@ -167,12 +259,13 @@ function sobraDeCota(prefs, { usarReserva = false } = {}) {
 function podeGastar(custo, prefs, opcoes) {
   const sobra = sobraDeCota(prefs, opcoes);
   if (sobra >= custo) return { ok: true, sobra };
-  const c = lerCota();
+  const e = estadoDaCota(prefs);
   return {
     ok: false,
     sobra,
-    mensagem: `Parei para não estourar a cota do YouTube: já foram ${c.gasto.toLocaleString('pt-BR')} de `
-      + `${(Number((prefs || lerPrefs()).cotaDiaria) || 10000).toLocaleString('pt-BR')} hoje`
+    mensagem: `Parei para não estourar a cota do YouTube: já foram ${e.gasto.toLocaleString('pt-BR')} de `
+      + `${e.teto.toLocaleString('pt-BR')} hoje`
+      + (e.chaves > 1 ? ` (somando as suas ${e.chaves} chaves)` : '')
       + (opcoes?.usarReserva ? '' : `, e ${(Number((prefs || lerPrefs()).reservaDeCota) || 0).toLocaleString('pt-BR')} ficam reservados para análise`)
       + '. Ela volta à meia-noite no horário do Pacífico.',
   };
@@ -182,15 +275,28 @@ function podeGastar(custo, prefs, opcoes) {
 function estadoDaCota(prefs) {
   const p = prefs || lerPrefs();
   const c = lerCota();
-  const teto = Number(p.cotaDiaria) || 10000;
+  const porChave = TETO_DE_UMA_CHAVE(p);
+  const todas = chavesDoYoutube(p);
+  const detalhe = todas.map((k, i) => ({
+    // so o rabicho sai daqui: a tela nunca precisa da chave inteira
+    fim: rabicho(k).slice(-4),
+    posicao: i + 1,
+    gasto: gastoDe(c, k),
+    teto: porChave,
+    acabou: gastoDe(c, k) >= porChave,
+  }));
   return {
     dia: c.dia,
-    gasto: c.gasto,
-    teto,
+    gasto: detalhe.reduce((n, x) => n + x.gasto, 0),
+    teto: porChave * Math.max(1, todas.length),
+    tetoPorChave: porChave,
+    chaves: todas.length,
+    porChave: detalhe,
+    emUso: detalhe.find((x) => !x.acabou)?.posicao || todas.length,
     reserva: Number(p.reservaDeCota) || 0,
     sobra: sobraDeCota(p),
     sobraComReserva: sobraDeCota(p, { usarReserva: true }),
-    buscas: c.chamadas,
+    buscas: detalhe.reduce((n, x) => n + (c.porChave[rabicho(todas[x.posicao - 1])]?.chamadas || 0), 0),
   };
 }
 
@@ -409,7 +515,7 @@ ipcMain.handle('ambiente:checar', async () => {
     hyperframes: hyperPronto(),
     navegadorRender: path.basename(navegadorParaRender() || '') || null,
     producoesDir: projetosDir(),
-    temChaveYoutube: Boolean(prefs.youtubeApiKey),
+    temChaveYoutube: chavesDoYoutube(prefs).length > 0,
     cota: estadoDaCota(prefs),
     temIA: ia.temIA(prefs),
     provedores: ia.PROVEDORES,
@@ -479,7 +585,7 @@ ipcMain.handle('yt:descobrir', async (_e, filtros) => {
   const prefs = lerPrefs();
   // nicho que saiu da lista (Musica, por exemplo) nao pode travar a busca
   if (filtros?.nicho && !youtube.NICHOS.some((n) => n.id === filtros.nicho)) filtros.nicho = 'todos';
-  if (!prefs.youtubeApiKey) {
+  if (!chavesDoYoutube(prefs).length) {
     return { ok: false, motivo: 'semChave', mensagem: 'Falta a chave da YouTube Data API. Coloque em Configurações.' };
   }
   // o teto do dia manda: o orcamento da busca nunca passa do que sobrou
@@ -491,16 +597,21 @@ ipcMain.handle('yt:descobrir', async (_e, filtros) => {
   }
   const orcamento = Math.min(pedido, sobra);
 
+  // A carteira: a chave da vez trabalha ate o Google dizer que acabou, e a
+  // proxima assume sem o usuario fazer nada.
+  const bolso = carteiraDoYoutube(prefs);
+
   try {
     const r = await youtube.descobrir({
       ...(filtros || {}),
       orcamento,
       canaisPorVez: Number(filtros?.canaisPorVez) || Number(prefs.canaisPorVez) || 60,
-    }, prefs.youtubeApiKey, {
+    }, bolso, {
       aoProgresso: (p) => avisar('feed:progresso', p),
       aoLote: (itens) => avisar('feed:lote', itens),
     });
-    gastarCota(r.quota);
+    // cada chave leva o que ela mesma gastou
+    gastarPorChave(bolso.fechar());
     // tudo que foi lido entra no acervo do dia, inclusive o que nao passou
     await guardarNoAcervo(r.medidos);
     const { medidos: _lidos, ...semOsMedidos } = r;
@@ -509,7 +620,9 @@ ipcMain.handle('yt:descobrir', async (_e, filtros) => {
     // mesmo quebrando no meio, o que ja foi gasto precisa ser contado
     // Chave errada nao chegou a gastar nada; quebrar no meio da varredura sim.
     const semGastar = ['semChave', 'keyInvalid', 'accessNotConfigured'].includes(erro?.motivo);
-    gastarCota(erro?.quotaGasta ?? (semGastar ? 0 : orcamento));
+    const naCarteira = bolso.fechar();
+    if (naCarteira.size) gastarPorChave(naCarteira);
+    else gastarCota(erro?.quotaGasta ?? (semGastar ? 0 : orcamento));
     return { ...erroAmigavel(erro), cota: estadoDaCota(prefs) };
   }
 });
@@ -528,14 +641,14 @@ ipcMain.handle('yt:porLink', async (_e, link) => {
     }
   };
 
-  if (!prefs.youtubeApiKey) {
+  if (!chavesDoYoutube(prefs).length) {
     return porFora('semChave',
       'Sem a chave da YouTube Data API só dá para ver título, canal e capa. Os números ficam de fora.');
   }
   try {
     const t = podeGastar(2, prefs, { usarReserva: true });
     if (!t.ok) return porFora('semCota', t.mensagem + ' Abri só com o que o YouTube dá de graça.');
-    const video = await youtube.porLink(link, prefs.youtubeApiKey);
+    const video = await youtube.porLink(link, chaveComEspaco(prefs, { usarReserva: true }));
     gastarCota(2);
     return { ok: true, video };
   } catch (erro) {
@@ -555,7 +668,7 @@ ipcMain.handle('yt:porLink', async (_e, link) => {
  */
 ipcMain.handle('ia:dossie', async (evento, { video, nicho, refazer } = {}) => {
   const prefs = lerPrefs();
-  if (!prefs.youtubeApiKey) {
+  if (!chavesDoYoutube(prefs).length) {
     return { ok: false, motivo: 'semChave', mensagem: 'Falta a chave da YouTube Data API.' };
   }
   if (!ia.temIA(prefs)) return semIA();
@@ -568,9 +681,9 @@ ipcMain.handle('ia:dossie', async (evento, { video, nicho, refazer } = {}) => {
   avisar('dados', 'indo');
 
   const [contexto, coment, imagem] = await Promise.all([
-    youtube.historicoDoCanal(video.canalId, prefs.youtubeApiKey, { videoId: video.id })
+    youtube.historicoDoCanal(video.canalId, chaveComEspaco(prefs, { usarReserva: true }), { videoId: video.id })
       .catch((e) => ({ erro: e.message })),
-    youtube.comentarios(video.id, prefs.youtubeApiKey).catch((e) => ({ ok: false, mensagem: e.message, itens: [] })),
+    youtube.comentarios(video.id, chaveComEspaco(prefs, { usarReserva: true })).catch((e) => ({ ok: false, mensagem: e.message, itens: [] })),
     youtube.baixarThumb(video.id, video.thumb).catch(() => null),
   ]);
 
@@ -614,7 +727,7 @@ ipcMain.handle('ia:dossie', async (evento, { video, nicho, refazer } = {}) => {
  */
 ipcMain.handle('ia:profundaDados', async (evento, { video, autopsia, contexto, comentarios, nicho } = {}) => {
   const prefs = lerPrefs();
-  if (!prefs.youtubeApiKey) return { ok: false, motivo: 'semChave', mensagem: 'Falta a chave da YouTube Data API.' };
+  if (!chavesDoYoutube(prefs).length) return { ok: false, motivo: 'semChave', mensagem: 'Falta a chave da YouTube Data API.' };
   if (!ia.temIA(prefs)) return semIA();
 
   const avisar = (etapa, estado, extra) => {
@@ -632,7 +745,7 @@ ipcMain.handle('ia:profundaDados', async (evento, { video, autopsia, contexto, c
     try {
       const t = podeGastar(101, prefs);
       if (!t.ok) throw new Error(t.mensagem);
-      const r = await youtube.concorrentesNoBrasil(busca, prefs.youtubeApiKey);
+      const r = await youtube.concorrentesNoBrasil(busca, chaveComEspaco(prefs, { usarReserva: true }));
       gastarCota(r.quota ?? 101);
       concorrentes = r.itens;
       avisar('concorrentes', 'pronto', { mensagem: `${concorrentes.length} no Brasil` });
@@ -681,8 +794,8 @@ ipcMain.handle('ia:cortes', async (_e, { video, roteiro = '', quantos = 4, comen
   // O publico marca o melhor minuto no comentario. Isso custa 1 de cota e muda
   // a qualidade do corte — mas so vamos buscar se a tela ainda nao tiver.
   let lista = Array.isArray(comentarios) ? comentarios : [];
-  if (!lista.length && prefs.youtubeApiKey && podeGastar(1, prefs, { usarReserva: true }).ok) {
-    const r = await youtube.comentarios(video.id, prefs.youtubeApiKey, { quantos: 35 });
+  if (!lista.length && chavesDoYoutube(prefs).length && podeGastar(1, prefs, { usarReserva: true }).ok) {
+    const r = await youtube.comentarios(video.id, chaveComEspaco(prefs, { usarReserva: true }), { quantos: 35 });
     gastarCota(r.quota ?? 1);
     if (r.ok) lista = r.itens;
   }
@@ -853,7 +966,7 @@ ipcMain.handle('ia:studio', async (_e, { imagens, contexto = '' } = {}) => {
 
 ipcMain.handle('ia:meuCanal', async (_e, { entrada } = {}) => {
   const prefs = lerPrefs();
-  if (!prefs.youtubeApiKey) {
+  if (!chavesDoYoutube(prefs).length) {
     return { ok: false, motivo: 'semChave', mensagem: 'Falta a chave da YouTube Data API.' };
   }
   if (!ia.temIA(prefs)) return semIA();
@@ -862,7 +975,7 @@ ipcMain.handle('ia:meuCanal', async (_e, { entrada } = {}) => {
 
   let retrato;
   try {
-    retrato = await youtube.retratoDoCanal(entrada, prefs.youtubeApiKey, { quantos: 12 });
+    retrato = await youtube.retratoDoCanal(entrada, chaveComEspaco(prefs, { usarReserva: true }), { quantos: 12 });
     gastarCota(retrato.quota ?? 3);
   } catch (erro) {
     gastarCota(erro?.quotaGasta ?? 0);
@@ -878,7 +991,7 @@ ipcMain.handle('ia:meuCanal', async (_e, { entrada } = {}) => {
 
 ipcMain.handle('ia:canal', async (_e, { entrada } = {}) => {
   const prefs = lerPrefs();
-  if (!prefs.youtubeApiKey) {
+  if (!chavesDoYoutube(prefs).length) {
     return { ok: false, motivo: 'semChave', mensagem: 'Falta a chave da YouTube Data API.' };
   }
   if (!ia.temIA(prefs)) return semIA();
@@ -889,7 +1002,7 @@ ipcMain.handle('ia:canal', async (_e, { entrada } = {}) => {
 
   let retrato;
   try {
-    retrato = await youtube.retratoDoCanal(entrada, prefs.youtubeApiKey, { quantos: 25 });
+    retrato = await youtube.retratoDoCanal(entrada, chaveComEspaco(prefs, { usarReserva: true }), { quantos: 25 });
     gastarCota(retrato.quota ?? 3);
   } catch (erro) {
     gastarCota(erro?.quotaGasta ?? 0);
@@ -936,23 +1049,23 @@ ipcMain.handle('ia:estrategista', async (_e, { pergunta, video, contexto, coment
 
 ipcMain.handle('yt:comentarios', async (_e, videoId) => {
   const prefs = lerPrefs();
-  if (!prefs.youtubeApiKey) return { ok: false, mensagem: 'Falta a chave da YouTube Data API.' };
+  if (!chavesDoYoutube(prefs).length) return { ok: false, mensagem: 'Falta a chave da YouTube Data API.' };
   const t = podeGastar(1, prefs, { usarReserva: true });
   if (!t.ok) return { ok: false, motivo: 'semCota', mensagem: t.mensagem, itens: [] };
-  const r = await youtube.comentarios(videoId, prefs.youtubeApiKey);
+  const r = await youtube.comentarios(videoId, chaveComEspaco(prefs, { usarReserva: true }));
   gastarCota(r.quota ?? 1);
   return r;
 });
 
 ipcMain.handle('yt:canal', async (_e, canalId, videoId) => {
   const prefs = lerPrefs();
-  if (!prefs.youtubeApiKey) {
+  if (!chavesDoYoutube(prefs).length) {
     return { ok: false, motivo: 'semChave', mensagem: 'Falta a chave da YouTube Data API.' };
   }
   try {
     const t = podeGastar(3, prefs, { usarReserva: true });
     if (!t.ok) return { ok: false, motivo: 'semCota', mensagem: t.mensagem };
-    const dados = await youtube.historicoDoCanal(canalId, prefs.youtubeApiKey, { videoId });
+    const dados = await youtube.historicoDoCanal(canalId, chaveComEspaco(prefs, { usarReserva: true }), { videoId });
     gastarCota(3);
     return { ok: true, dados };
   } catch (erro) {
@@ -962,14 +1075,14 @@ ipcMain.handle('yt:canal', async (_e, canalId, videoId) => {
 
 ipcMain.handle('yt:parecidos', async (_e, video) => {
   const prefs = lerPrefs();
-  if (!prefs.youtubeApiKey) {
+  if (!chavesDoYoutube(prefs).length) {
     return { ok: false, motivo: 'semChave', mensagem: 'Falta a chave da YouTube Data API.' };
   }
   try {
     // busca custa 100: essa nao entra na reserva
     const t = podeGastar(101, prefs);
     if (!t.ok) return { ok: false, motivo: 'semCota', mensagem: t.mensagem };
-    const r = await youtube.parecidos(video, prefs.youtubeApiKey);
+    const r = await youtube.parecidos(video, chaveComEspaco(prefs, { usarReserva: true }));
     gastarCota(r.quota ?? 101);
     return { ok: true, ...r };
   } catch (erro) {

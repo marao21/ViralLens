@@ -261,6 +261,43 @@ ou clicar duas vezes em "parecidos" no mesmo vídeo, não custa nada.
 Vídeo por id não é guardado de propósito: custa 1 de cota por 50, quase nunca se
 repete, e guardar só incharia o arquivo.
 
+## Várias chaves do YouTube
+
+Cada projeto do Google Cloud tem o seu próprio teto de 10.000 por dia. Duas
+chaves de projetos diferentes valem 20.000, três valem 30.000.
+
+Em **Configurações → YouTube** o campo virou lista: *+ Outra chave* acrescenta
+uma linha, o `×` tira. Cada linha tem o seu olho para conferir o que foi
+colado, e o número à esquerda diz a ordem de uso — vermelho quando aquela
+chave já bateu no teto.
+
+O app usa a primeira até o Google responder `quotaExceeded` e então **refaz a
+mesma chamada com a seguinte**, sem avisar nem perder o resultado. O medidor
+soma todas:
+
+```
+cota hoje: 10.000 / 20.000 · chave 2 de 2
+```
+
+A contabilidade é **por chave**, não no total: `cota.json` guarda quanto cada
+uma gastou, identificada pelos últimos caracteres. Assim o app sabe qual ainda
+tem espaço, em vez de parar tudo quando a soma chega ao teto de uma só.
+
+O campo antigo, de uma chave só, continua valendo: ela entra como a primeira
+da lista.
+
+### Testado
+
+Com a primeira chave no teto e a segunda zerada, o medidor mostrou
+`10.000 / 20.000 · chave 2 de 2`, a primeira linha ficou vermelha e ainda
+sobravam 9.000. E no motor, simulando o `quotaExceeded`:
+
+```
+chaves tentadas, na ordem: CHAVE_A -> CHAVE_B
+gasto por chave: CHAVE_A: 1, CHAVE_B: 1
+a chamada funcionou no fim? sim
+```
+
 ## Grátis primeiro, sempre
 
 A ordem de revezamento entre as IAs passou a ser:

@@ -350,12 +350,14 @@
     <p class="ajuda">Sem essa chave não tem feed. Ela fica só na sua máquina, em <code id="caminho-prefs"></code>.</p>
 
     <label class="campo">
-      <span>Chave da YouTube Data API v3 <a href="#" id="link-yt-console">como pegar</a></span>
-      <div class="campo-linha">
-        <input type="password" id="cfg-youtube" placeholder="AIza...">
+      <span>Chaves da YouTube Data API v3 <a href="#" id="link-yt-console">como pegar</a></span>
+      <div id="chaves-youtube"></div>
+      <div class="acoes">
+        <button id="btn-mais-chave" class="botao-pequeno">+ Outra chave</button>
         <button id="btn-testar-yt" class="botao-pequeno">Testar</button>
       </div>
       <em id="estado-yt" class="estado"></em>
+      <em class="ajuda tenue">Cada chave tem o seu próprio teto de 10.000 por dia. Duas chaves de projetos diferentes do Google Cloud valem 20.000: quando uma acaba, o app passa para a seguinte sozinho.</em>
     </label>
 
     <div class="grade-2">
