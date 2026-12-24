@@ -296,6 +296,57 @@ capítulos na descrição (1,3% contra 2,4%). As duas coisas são o contrário d
 todo mundo repete. Nenhuma IA ia dizer isso — ela repetiria o conselho de
 sempre. A contagem não tem opinião.
 
+### De onde vem a base do canal e o ritmo
+
+A fase 2 da busca varre o acervo dos canais que apareceram. Essa mesma resposta
+já trazia, e jogava fora, duas coisas que agora ficam:
+
+- **A mediana de views do canal**, dos 50 últimos uploads. É com ela que o app
+  diz "esse vídeo fez 2.876.303 views num canal que costuma fazer 168" — 17.120
+  vezes a própria base. Sem isso, o painel comparava com os poucos vídeos
+  daquele canal que estavam no feed, e quase nenhum canal tem mais de um.
+- **O intervalo real entre as postagens**, da data de cada upload. Abaixo de um
+  dia aparece em horas. Isso é o ritmo de agora; "vídeos por mês" continua ao
+  lado, mas é média da vida inteira e faz canal parado parecer ativo.
+
+Nenhum dos dois custa chamada nova.
+
+### A capa, medida no pixel
+
+O auditor de capa agora roda o `signalstats` do ffmpeg antes de a IA abrir a
+boca, e mede **brilho, contraste e saturação**. Depois baixa a capa dos 12
+vídeos que mais estouraram no seu feed — de `i.ytimg.com`, fora da API, sem
+cota — e mede do mesmo jeito. O card mostra os dois lados:
+
+```
+Contraste    41     quem estourou: 89
+Brilho       30     quem estourou: 33
+Saturação     9     quem estourou: 14
+```
+
+Os números medidos entram no pedido à IA, com a ordem de não contrariar a
+medição. Antes, "sua capa tem pouco contraste" era palpite; agora é conta.
+
+### Os cinco nichos por palavra
+
+A API do YouTube não tem categoria de mistério, de psicologia nem de finanças —
+só as categorias largas. Então **Histórias & Mistérios, Psicologia, Hábitos &
+Foco, Finanças e Tech & IA** filtram por palavra no título, e usam a categoria
+larga apenas para escolher de onde puxar.
+
+Duas decisões que vieram de medir, não de achar:
+
+- **Só o título conta, nunca a tag.** Testando com tag, o feed de Histórias &
+  Mistérios veio com trailer de Zelda e short de comédia: quatro dos sete piores
+  entraram por tag, e nenhum tinha a palavra no título. Tag quem escreve é o
+  dono do vídeo.
+- **Cada nicho tem lista de corte.** "Mistério" tanto é caso policial quanto
+  nome de série infantil e título de música. Com a lista, `MANSÃO MISTÉRIO`,
+  `MÚSICA ZIGGY` e `LIGA MISTÉRIO` saem, e `O MISTÉRIO DA MORTE QUE PARALISOU O
+  BRASIL` fica.
+
+Não é perfeito: palavra não entende contexto, e algum vídeo torto ainda passa.
+
 ### O limite, dito na própria tela
 
 Isto descreve **quem já ganhou**. É amostra enviesada por construção: vídeo que

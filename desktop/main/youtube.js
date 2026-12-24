@@ -93,7 +93,63 @@ const NICHOS = [
   { id: '17', nome: 'Esportes', categoria: '17' },
   { id: '1', nome: 'Filmes e animação', categoria: '1' },
   { id: '25', nome: 'Notícias', categoria: '25' },
+
+  // A API do YouTube so tem categoria larga: nao existe "categoria mistério".
+  // Entao estes cinco filtram por PALAVRA, no titulo e nas tags, e usam a
+  // categoria so para escolher de onde puxar. Sem isso virariam rotulo bonito
+  // em cima de "Entretenimento".
+  { id: 'historias', nome: 'Histórias & Mistérios', categoria: '24', termos: [
+    'caso real', 'crime real', 'misterio', 'misterios', 'desaparecimento',
+    'desapareceu', 'caso arquivado', 'assombrado', 'sobrenatural', 'inexplicavel',
+  ], fora: ['mansao misterio', 'liga misterio', 'desenho', 'infantil', 'brincadeira'] },
+  { id: 'psicologia', nome: 'Psicologia', categoria: '27', termos: [
+    'psicologia', 'comportamento humano', 'ansiedade', 'narcisista', 'autoestima',
+    'inteligencia emocional', 'terapia', 'trauma', 'relacionamento abusivo', 'mente humana',
+  ], fora: ['horoscopo', 'signo', 'mapa astral'] },
+  { id: 'habitos', nome: 'Hábitos & Foco', categoria: '27', termos: [
+    'habito', 'habitos', 'foco', 'produtividade', 'disciplina',
+    'rotina', 'procrastinacao', 'autocontrole', 'acordar cedo', 'deep work',
+  ], fora: ['rotina de skincare', 'rotina de treino', 'foco no jogo'] },
+  { id: 'financas', nome: 'Finanças', categoria: '27', termos: [
+    'financas', 'dinheiro', 'investir', 'investimento', 'renda extra',
+    'divida', 'juros', 'aposentadoria', 'economizar', 'salario',
+  ], fora: ['pegadinha', 'prank', 'achei dinheiro', 'dinheiro falso'] },
+  { id: 'tech', nome: 'Tech & IA', categoria: '28', termos: [
+    'inteligencia artificial', 'chatgpt', 'tecnologia', 'programacao', 'gadget',
+    'robo', 'automacao', 'celular novo', 'notebook', 'ia generativa',
+  ], fora: ['unboxing de brinquedo', 'robo de brinquedo'] },
 ];
+
+const semAcento = (t) => String(t || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+
+/**
+ * O video fala do nicho pedido?
+ *
+ * Olha SO O TITULO. Testei com tag junto e o feed de "Histórias & Mistérios"
+ * veio com trailer de Zelda e short de comedia: quatro dos sete piores
+ * entraram por tag, nenhum deles tinha a palavra no titulo. Tag quem escreve e
+ * o dono do video, e todo mundo enche de palavra que da audiencia. Titulo e o
+ * que o video diz que e.
+ *
+ * Termo de uma palavra casa com a palavra inteira, senao "foco" acharia
+ * "fofoca" e "enigma" acharia "enigmatico".
+ */
+function casaComNicho(item, termos, fora = []) {
+  const alvo = semAcento(item.titulo || '');
+  const bate = (t) => {
+    const termo = semAcento(t);
+    if (termo.includes(' ')) return alvo.includes(termo);
+    return new RegExp(`(^|[^a-z0-9])${termo}([^a-z0-9]|$)`).test(alvo);
+  };
+  // Palavra solta colide: "mistério" tanto e caso policial quanto nome de
+  // serie infantil e titulo de musica. A lista de fora corta a colisao que a
+  // palavra sozinha nao sabe separar.
+  if (fora.some(bate)) return false;
+  return termos.some(bate);
+}
+
+// o que nunca e nenhum destes cinco nichos, por mais que a palavra apareca
+const FORA_DE_TODOS = ['musica', 'clipe oficial', 'trailer', 'gameplay', 'minecraft', 'roblox', 'free fire', 'lyric'];
 
 const PAISES = [
   { id: 'todos', nome: 'Todos os países', bandeira: '🌎' },
@@ -431,7 +487,12 @@ async function descobrir(opcoes, chave, { aoProgresso, aoLote } = {}) {
   let canaisRestantes = 0;
 
   const regioes = pais === 'todos' ? REGIOES_AMPLAS : [pais];
-  const catAlvo = nicho === 'todos' ? null : (NICHOS.find((n) => n.id === nicho)?.categoria || null);
+  const nichoEscolhido = nicho === 'todos' ? null : NICHOS.find((n) => n.id === nicho);
+  const catAlvo = nichoEscolhido?.categoria || null;
+  // Nicho por palavra nao exige a categoria: caso real tanto aparece em
+  // Entretenimento quanto em Noticias. A categoria so guia de onde puxar.
+  const termosDoNicho = nichoEscolhido?.termos || null;
+  const foraDoNicho = termosDoNicho ? [...FORA_DE_TODOS, ...(nichoEscolhido.fora || [])] : [];
   const categorias = nicho === 'todos' ? CATEGORIAS_AMPLAS : [null, catAlvo];
 
   const [durMin, durMax] = DURACOES[duracao] || DURACOES.qualquer;
@@ -537,7 +598,7 @@ async function descobrir(opcoes, chave, { aoProgresso, aoLote } = {}) {
 
     const passaram = medidos.filter((i) =>
       !i.provavelAnuncio &&
-      (!catAlvo || String(i.categoria) === catAlvo) &&
+      (termosDoNicho ? casaComNicho(i, termosDoNicho, foraDoNicho) : (!catAlvo || String(i.categoria) === catAlvo)) &&
       falaOIdioma(i, idiomasAlvo) &&
       i.segundos >= durMin && i.segundos < durMax &&
       i.inscritos >= subMin && i.inscritos < subMax &&
@@ -560,6 +621,8 @@ async function descobrir(opcoes, chave, { aoProgresso, aoLote } = {}) {
 
   // ===================================================== fase 1: em alta ===
 
+  // Nicho por palavra tambem passa pelo "em alta": a lista custa 1 por pagina
+  // e o filtro de palavra peneira ela de graca. So busca de texto livre pula.
   if (!soCatalogo && !termo) {
     fase = 'alta';
     const varreduras = [];
@@ -615,6 +678,11 @@ async function descobrir(opcoes, chave, { aoProgresso, aoLote } = {}) {
 
   const jaVarridos = new Set();
 
+  // O que a varredura do acervo descobriu sobre cada canal: quantas views ele
+  // costuma fazer e de quantos em quantos dias posta. Sai de graca da mesma
+  // resposta que ja era baixada, e so era jogada fora.
+  const acervoDoCanal = new Map();
+
   async function varrerAcervo(quantos, pulo) {
     if (parou || aprovados.length >= alvo || quota >= orcamento) return;
     fase = 'acervo';
@@ -643,6 +711,23 @@ async function descobrir(opcoes, chave, { aoProgresso, aoLote } = {}) {
           playlistId: 'UU' + canalId.slice(2),
           maxResults: 50,
         }, chave, comCota(VALIDADE.acervo));
+
+        // A data de cada upload ja vinha nesta mesma resposta e era ignorada.
+        // Com ela sai o intervalo real entre as postagens do canal, de graca.
+        const datas = (d.items || [])
+          .map((i) => Date.parse(i.contentDetails?.videoPublishedAt))
+          .filter((t) => Number.isFinite(t))
+          .sort((a, b) => b - a);
+        if (datas.length >= 4) {
+          const vaos = [];
+          for (let k = 0; k < datas.length - 1; k += 1) vaos.push((datas[k] - datas[k + 1]) / 86400000);
+          vaos.sort((a, b) => a - b);
+          const meio = Math.floor(vaos.length / 2);
+          const dias = vaos.length % 2 ? vaos[meio] : (vaos[meio - 1] + vaos[meio]) / 2;
+          const antes = acervoDoCanal.get(canalId) || {};
+          acervoDoCanal.set(canalId, { ...antes, diasEntrePosts: Math.round(dias * 10) / 10, uploadsLidos: datas.length });
+        }
+
         ids = (d.items || [])
           .map((i) => i.contentDetails?.videoId)
           .filter((id) => id && !vistos.has(id));
@@ -661,6 +746,23 @@ async function descobrir(opcoes, chave, { aoProgresso, aoLote } = {}) {
           }, chave, { cobrar });
           const itens = d.items || [];
           lidos += itens.length;
+
+          // Quantas views o canal costuma fazer. E a base honesta para dizer
+          // que UM video dele estourou: 300 mil num canal de 30 mil e feito,
+          // 300 mil num canal de 280 mil e terca-feira.
+          const views = itens
+            .map((x) => Number(x.statistics?.viewCount || 0))
+            .filter((n) => n > 0)
+            .sort((a, b) => a - b);
+          if (views.length >= 5) {
+            const meio = Math.floor(views.length / 2);
+            const base = views.length % 2 ? views[meio] : (views[meio - 1] + views[meio]) / 2;
+            const antes = acervoDoCanal.get(canalId) || {};
+            if (!antes.baseDoCanal || views.length > (antes.videosNaBase || 0)) {
+              acervoDoCanal.set(canalId, { ...antes, baseDoCanal: Math.round(base), videosNaBase: views.length });
+            }
+          }
+
           await processar(itens, pais === 'todos' ? '' : pais);
         } catch (erro) {
           if (erro.motivo === 'quotaExceeded') { parou = erro.message; fila.length = 0; }
@@ -698,9 +800,14 @@ async function descobrir(opcoes, chave, { aoProgresso, aoLote } = {}) {
     // uma frente de busca por pais x categoria-alvo; a cada rodada todas avancam
     // uma pagina, para o resultado vir espalhado e nao todo de um pais so
     const frentes = [];
+    // Com nicho por palavra, cada palavra vira uma frente de busca propria:
+    // e assim que "mistério" acha mistério, em vez de achar Entretenimento.
+    const buscas = termo ? [termo] : (termosDoNicho ? termosDoNicho.slice(0, 4) : [undefined]);
     for (const regiao of regioes) {
       const cats = catAlvo ? [catAlvo] : (nicho === 'todos' ? [null] : [null]);
-      for (const categoria of cats) frentes.push({ regiao, categoria, token: '', fim: false });
+      for (const categoria of cats) {
+        for (const q of buscas) frentes.push({ regiao, categoria, q, token: '', fim: false });
+      }
     }
     if (pulo) frentes.push(...frentes.splice(0, pulo % Math.max(frentes.length, 1)));
 
@@ -728,7 +835,7 @@ async function descobrir(opcoes, chave, { aoProgresso, aoLote } = {}) {
           videoCategoryId: frente.categoria || undefined,
           regionCode: frente.regiao,
           relevanceLanguage: idiomasAlvo ? idiomasAlvo[0] : undefined,
-          q: termo || undefined,
+          q: frente.q || undefined,
           maxResults: 50,
           pageToken: frente.token || undefined,
         };
@@ -809,6 +916,23 @@ async function descobrir(opcoes, chave, { aoProgresso, aoLote } = {}) {
 
   // nada foi lido e houve erro: o problema nao sao os filtros
   if (!lidos && !parou && ultimoErro) parou = ultimoErro;
+
+  // O que a varredura descobriu sobre cada canal volta para os videos dele,
+  // inclusive para os que apareceram la na fase do "em alta", antes da
+  // varredura acontecer.
+  for (const i of aprovados) {
+    const a = acervoDoCanal.get(i.canalId);
+    if (!a) continue;
+    if (a.baseDoCanal > 0) {
+      i.baseDoCanal = a.baseDoCanal;
+      i.videosNaBase = a.videosNaBase;
+      i.vsCanal = Math.round((i.views / a.baseDoCanal) * 100) / 100;
+    }
+    if (a.diasEntrePosts != null) {
+      i.diasEntrePosts = a.diasEntrePosts;
+      i.uploadsLidos = a.uploadsLidos;
+    }
+  }
 
   const itens = ordenar(aprovados, ordem).slice(0, limite);
   itens.forEach((i, n) => { i.posicao = n + 1; });

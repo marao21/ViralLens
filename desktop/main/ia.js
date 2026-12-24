@@ -1875,7 +1875,7 @@ const rotuloDeCapa = (n) => (n >= 68 ? 'Capa forte'
   : n >= 25 ? 'Arriscada' : 'Precisa refazer');
 
 /** Auditoria de uma capa real, olhada como ela aparece no feed do celular. */
-async function auditoriaDeCapa(imagem, cfg, { titulo = '', nicho = '', referencia = null, arquivo = {} } = {}) {
+async function auditoriaDeCapa(imagem, cfg, { titulo = '', nicho = '', referencia = null, arquivo = {}, medida = null, padrao = null } = {}) {
   const visao = cfgQueEnxerga(cfg);
   const acima = Number(arquivo.bytes || 0) > 2 * 1024 * 1024;
 
@@ -1893,6 +1893,12 @@ Tamanho: ${arquivo.bytes ? Math.round(arquivo.bytes / 1024) + ' KB' : 'desconhec
 ${titulo ? `Título que vai junto com esta capa: "${titulo}"` : 'Título ainda não informado: avalie a capa sozinha e sugira o que escrever.'}
 ${nicho ? `Nicho do canal: ${nicho}` : ''}
 ${referencia?.titulo ? `\nReferência viral para comparar: "${referencia.titulo}". Diga se esta capa para o dedo tanto quanto a de um viral do mesmo tema, sem parecer cópia.` : ''}
+${medida ? `
+=== O QUE O FFMPEG MEDIU NESTA CAPA (não é opinião, é pixel contado) ===
+Brilho: ${medida.brilho}/100 | Contraste: ${medida.contraste}/100 | Saturação: ${medida.saturacao}/100
+${padrao ? `Nas capas dos ${padrao.amostra} vídeos que mais estouraram no feed do usuário, medidas do mesmo jeito:
+Brilho: ${padrao.brilho} | Contraste: ${padrao.contraste} | Saturação: ${padrao.saturacao}
+Compare os três números e diga, com eles na mão, onde esta capa fica atrás ou à frente. Não contrarie a medição: se o contraste medido está acima do padrão, não escreva que falta contraste.` : 'Não há capas do nicho medidas para comparar: use estes números como leitura absoluta, sem inventar comparação.'}` : ''}
 
 CONFIRA, SEM PULAR:
 1. Se o texto ainda se lê quando a capa vira miniatura no celular. Acima de 4 palavras costuma perder clique.
@@ -1932,6 +1938,8 @@ De 3 a 5 correções, da mais grave para a menos grave.`;
     aviso: visao.aviso,
     acimaDoLimite: acima,
     arquivo,
+    medida,
+    padrao,
     nota,
     veredito: rotuloDeCapa(nota),
     oQueEuVejo: String(d?.oQueEuVejo || '').trim(),

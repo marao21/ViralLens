@@ -11,6 +11,7 @@ const youtube = require('./youtube');
 const ia = require('./ia');
 const video = require('./video');
 const painel = require('./painel');
+const imagem = require('./imagem');
 
 const IS_PACKAGED = app.isPackaged;
 
@@ -795,12 +796,29 @@ ipcMain.handle('ia:estudioCapa', async (_e, { video, autopsia, titulo = '', pers
   return { ok: true, pedido, imagem: `data:${r.mime};base64,${r.base64}`, caminho, modelo: r.modelo, pasta: pastaDosRelatorios() };
 });
 
-ipcMain.handle('ia:capa', async (_e, { imagem, titulo = '', nicho = '', referencia = null, arquivo = {} } = {}) => {
+ipcMain.handle('ia:capa', async (_e, { imagem: capa, titulo = '', nicho = '', referencia = null, arquivo = {}, itens = null } = {}) => {
   const prefs = lerPrefs();
   if (!ia.temIA(prefs)) return semIA();
-  if (!imagem?.base64) return { ok: false, mensagem: 'Escolha a imagem da capa primeiro.' };
+  if (!capa?.base64) return { ok: false, mensagem: 'Escolha a imagem da capa primeiro.' };
+
+  // Antes de a IA opinar, o ffmpeg mede. Brilho, contraste e saturacao sao
+  // pixel contado, e a thumb dos concorrentes vem de i.ytimg.com, fora da
+  // API: nada disso gasta cota.
+  const ff = ffmpegBin('ffmpeg');
+  const medida = await imagem.medirBase64(capa.base64, capa.mime, ff).catch(() => null);
+
+  let padrao = null;
+  if (Array.isArray(itens) && itens.length >= 6) {
+    const topo = itens
+      .filter((v) => v && v.id)
+      .sort((a, b) => (b.multiplicador ?? 0) - (a.multiplicador ?? 0))
+      .slice(0, 12)
+      .map((v) => v.id);
+    padrao = await imagem.medirCapasDoYouTube(topo, ff).catch(() => null);
+  }
+
   try {
-    return { ok: true, dados: await ia.auditoriaDeCapa(imagem, prefs, { titulo, nicho, referencia, arquivo }) };
+    return { ok: true, dados: await ia.auditoriaDeCapa(capa, prefs, { titulo, nicho, referencia, arquivo, medida, padrao }) };
   } catch (erro) {
     return { ok: false, mensagem: erro.message };
   }

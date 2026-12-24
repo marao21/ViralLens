@@ -1019,3 +1019,5 @@ input:focus, select:focus { outline: none; border-color: var(--vermelho); box-sh
 #caixa-painel { margin-bottom: 18px; }
 .cartao-interno.suposto { background: rgba(216, 180, 58, 0.05); border-color: rgba(216, 180, 58, 0.3); }
 .cartao-interno.suposto h4 { color: var(--ouro); }
+.contado-valor.acima  { color: var(--verde); }
+.contado-valor.abaixo { color: var(--ouro); }

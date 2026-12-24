@@ -108,11 +108,16 @@ function painelDoNicho(itens, { nome = '', alvo = 20 } = {}) {
     if (!porCanal.has(v.canalId)) porCanal.set(v.canalId, []);
     porCanal.get(v.canalId).push(v);
   }
+  // A mediana BOA e a que veio da varredura do acervo: ela olhou os 50
+  // ultimos uploads do canal. A do feed e remendo, porque quase todo canal
+  // aparece aqui uma vez so. Usamos a boa quando existe.
   const medianaDoCanal = new Map();
   for (const [id, lista] of porCanal) {
     if (lista.length >= 5) medianaDoCanal.set(id, mediana(lista.map((v) => v.views)));
   }
+  let comAcervo = 0;
   for (const v of todos) {
+    if (v.vsCanal != null) { v.__vsCanal = v.vsCanal; comAcervo += 1; continue; }
     const base = medianaDoCanal.get(v.canalId);
     v.__vsCanal = base > 0 ? v.views / base : null;
   }
@@ -223,6 +228,7 @@ function painelDoNicho(itens, { nome = '', alvo = 20 } = {}) {
   // varrer o acervo de cada um.
   const porMes = [];
   const idades = [];
+  const ritmos = [];
   const vistos = new Set();
   for (const v of topo) {
     if (!v.canalId || vistos.has(v.canalId)) continue;
@@ -233,6 +239,15 @@ function painelDoNicho(itens, { nome = '', alvo = 20 } = {}) {
     if (meses < 1) continue;
     idades.push(meses);
     if (v.canalVideos > 0) porMes.push(v.canalVideos / meses);
+  }
+  // O intervalo real entre as postagens, medido nos uploads que a varredura
+  // leu. Isto e o ritmo de agora; "videos por mes" e media da vida inteira e
+  // faz canal parado parecer ativo.
+  const vistosNoRitmo = new Set();
+  for (const v of topo) {
+    if (!v.canalId || vistosNoRitmo.has(v.canalId) || v.diasEntrePosts == null) continue;
+    vistosNoRitmo.add(v.canalId);
+    ritmos.push(v.diasEntrePosts);
   }
 
   // --- 10. o engajamento tipico deste nicho ------------------------------
@@ -255,6 +270,7 @@ function painelDoNicho(itens, { nome = '', alvo = 20 } = {}) {
       bateramOCanal,
       comBaseDeCanal,
       bateramOCanalPct: pct(bateramOCanal, Math.max(1, comBaseDeCanal)),
+      comAcervo,
       multiplicadorDoTopo: arred(mediana(topo.map((v) => v.multiplicador).filter((n) => n != null)), 1),
       multiplicadorGeral: arred(mediana(todos.map((v) => v.multiplicador).filter((n) => n != null)), 1),
     },
@@ -271,6 +287,8 @@ function painelDoNicho(itens, { nome = '', alvo = 20 } = {}) {
     canal: temCampo.canal ? {
       videosPorMes: porMes.length >= 3 ? arred(mediana(porMes), 1) : null,
       idadeEmMeses: idades.length >= 3 ? Math.round(mediana(idades)) : null,
+      diasEntrePosts: ritmos.length >= 3 ? arred(mediana(ritmos), 1) : null,
+      canaisComRitmo: ritmos.length,
       amostra: idades.length,
     } : null,
     engajamento,

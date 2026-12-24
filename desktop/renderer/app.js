@@ -2821,6 +2821,16 @@ function pintarAntesDePublicar(saida, d) {
 
 const HORA = (h) => String(h).padStart(2, '0') + 'h';
 
+/** "0,8 dias" nao e frase. Abaixo de um dia, a conta vai em horas. */
+function deQuantoEmQuanto(dias) {
+  const d = Number(dias);
+  if (!Number.isFinite(d)) return '—';
+  if (d >= 1) return `${String(Math.round(d * 10) / 10).replace('.', ',')} dias`;
+  const horas = Math.round(d * 24);
+  if (horas >= 1) return `${horas} h`;
+  return 'várias por dia';
+}
+
 function linhaContada(rotulo, valor, apoio) {
   const l = criar('div', 'contado');
   l.appendChild(criar('span', 'contado-rotulo', rotulo));
@@ -2899,8 +2909,11 @@ function painelEmTexto(p) {
     l.push('');
   }
 
-  if (p.canal && (p.canal.videosPorMes != null || p.canal.idadeEmMeses != null)) {
+  if (p.canal && (p.canal.videosPorMes != null || p.canal.idadeEmMeses != null || p.canal.diasEntrePosts != null)) {
     l.push('## Os canais que estouraram', '');
+    if (p.canal.diasEntrePosts != null) {
+      l.push(`- Postam a cada ${deQuantoEmQuanto(p.canal.diasEntrePosts)} (medido nos uploads de ${p.canal.canaisComRitmo} canais)`);
+    }
     if (p.canal.videosPorMes != null) l.push(`- Publicam ${p.canal.videosPorMes} vídeos por mês, em média de vida inteira`);
     if (p.canal.idadeEmMeses != null) l.push(`- Têm ${p.canal.idadeEmMeses} meses de canal (mediana de ${p.canal.amostra} canais)`);
     l.push('');
@@ -2928,7 +2941,10 @@ function pintarPainel(caixa, p) {
     p.estouro.foraDaBolhaPct + '%', `${p.estouro.foraDaBolha} de ${p.lidos}`));
   if (p.estouro.comBaseDeCanal >= 5) {
     e.appendChild(linhaContada('Bateram 3x a mediana do próprio canal',
-      p.estouro.bateramOCanalPct + '%', `${p.estouro.bateramOCanal} de ${p.estouro.comBaseDeCanal} com base`));
+      p.estouro.bateramOCanalPct + '%',
+      p.estouro.comAcervo
+        ? `${p.estouro.bateramOCanal} de ${p.estouro.comBaseDeCanal} · ${p.estouro.comAcervo} com os 50 últimos uploads do canal lidos`
+        : `${p.estouro.bateramOCanal} de ${p.estouro.comBaseDeCanal} com base`));
   }
   e.appendChild(linhaContada('Multiplicador mediano do topo',
     p.estouro.multiplicadorDoTopo + 'x', `geral: ${p.estouro.multiplicadorGeral}x`));
@@ -3041,6 +3057,11 @@ function pintarPainel(caixa, p) {
     g.appendChild(linhaContada('Descrição com capítulos', p.descricao.comCapitulos + '%', `no resto: ${p.descricao.comCapitulosResto}%`));
     g.appendChild(linhaContada('Tamanho da descrição', p.descricao.caracteres + ' caracteres', 'mediana no topo'));
     g.appendChild(linhaContada('Descrição vazia no topo', p.descricao.vazias + '%', 'menos de 40 caracteres'));
+  }
+  if (p.canal?.diasEntrePosts != null) {
+    g.appendChild(linhaContada('Postam a cada',
+      deQuantoEmQuanto(p.canal.diasEntrePosts),
+      `medido nos uploads de ${p.canal.canaisComRitmo} canais do topo`));
   }
   if (p.canal?.videosPorMes != null) {
     g.appendChild(linhaContada('Ritmo dos canais do topo', p.canal.videosPorMes + ' vídeos/mês', 'média de vida inteira'));
@@ -3380,7 +3401,16 @@ function capaEmTexto(d) {
   if (d.resumo) l.push(d.resumo, '');
   l.push('## O que a IA vê na capa', '', d.oQueEuVejo || '—', '');
   if (d.textoNaCapa) l.push(`**Texto escrito na capa:** ${d.textoNaCapa}`, '');
-  l.push('## Notas', '');
+  if (d.medida) {
+    l.push('## Medido no pixel pelo ffmpeg', '');
+    l.push(`- Contraste: ${d.medida.contraste}${d.padrao ? ` (quem estourou: ${d.padrao.contraste})` : ''}`);
+    l.push(`- Brilho: ${d.medida.brilho}${d.padrao ? ` (quem estourou: ${d.padrao.brilho})` : ''}`);
+    l.push(`- Saturação: ${d.medida.saturacao}${d.padrao ? ` (quem estourou: ${d.padrao.saturacao})` : ''}`);
+    if (d.padrao) l.push(`- Comparado com ${d.padrao.amostra} capas dos vídeos que mais estouraram no feed`);
+    l.push('');
+  }
+
+  l.push('## Notas lidas pela IA', '');
   l.push(`- Contraste: ${d.contraste}/100`);
   l.push(`- Legibilidade no celular: ${d.legibilidade}/100`);
   l.push(`- Curiosidade: ${d.curiosidade}/100`);
@@ -3418,8 +3448,32 @@ function pintarCapa(saida, d) {
 
   if (d.resumo) saida.appendChild(criar('p', 'veredito-caixa', d.resumo));
 
+  if (d.medida) {
+    const med = criar('div', 'bloco');
+    med.appendChild(criar('p', 'bloco-titulo', d.padrao
+      ? `Medido no pixel — a sua capa contra as ${d.padrao.amostra} que mais estouraram no seu feed`
+      : 'Medido no pixel pelo ffmpeg, sem opinião nenhuma'));
+    const par = (rotulo, meu, dele) => {
+      const l = criar('div', 'contado');
+      l.appendChild(criar('span', 'contado-rotulo', rotulo));
+      const lado = criar('span', '');
+      const forte = dele != null && meu >= dele;
+      lado.appendChild(criar('strong', 'contado-valor ' + (dele == null ? '' : forte ? 'acima' : 'abaixo'), String(meu)));
+      if (dele != null) lado.appendChild(criar('span', 'contado-apoio', `quem estourou: ${dele}`));
+      l.appendChild(lado);
+      return l;
+    };
+    med.appendChild(par('Contraste', d.medida.contraste, d.padrao?.contraste ?? null));
+    med.appendChild(par('Brilho', d.medida.brilho, d.padrao?.brilho ?? null));
+    med.appendChild(par('Saturação', d.medida.saturacao, d.padrao?.saturacao ?? null));
+    med.appendChild(criar('p', 'ajuda tenue', d.padrao
+      ? 'Contado pelo ffmpeg nas duas pontas, do mesmo jeito. Não gastou cota: a capa dos outros vem direto do YouTube, fora da API.'
+      : 'Carregue o feed para o app medir também as capas de quem estourou e ter com o que comparar.'));
+    saida.appendChild(med);
+  }
+
   const notas = criar('div', 'bloco');
-  notas.appendChild(criar('p', 'bloco-titulo', 'As quatro notas'));
+  notas.appendChild(criar('p', 'bloco-titulo', 'As quatro notas, lidas pela IA'));
   notas.appendChild(barrinha('Contraste no feed', d.contraste));
   notas.appendChild(barrinha('Legibilidade no celular', d.legibilidade));
   notas.appendChild(barrinha('Curiosidade', d.curiosidade));
@@ -3475,6 +3529,7 @@ $('#btn-capa').addEventListener('click', async () => {
     nicho: (estado.prefs?.identidade?.nicho) || dossie.nicho || '',
     referencia: estado.videoAnalisado ? { titulo: estado.videoAnalisado.titulo } : null,
     arquivo: esc.arquivo,
+    itens: estado.itens,   // as capas de quem estourou, para comparar medindo
   });
   b.disabled = false; b.textContent = 'Auditar a capa';
   const saida = $('#capa-saida');
