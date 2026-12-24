@@ -155,18 +155,137 @@ function montarFiltros() {
   montarChips($('#f-views'), FILTROS.views, 'views');
   montarChips($('#f-ordem'), FILTROS.ordem, 'ordem');
   montarChips($('#f-dias'), FILTROS.dias, 'dias');
+  montarPalavras();
 
   const p = estado.prefs;
   const nome = (lista, id, campo) => lista.find((x) => x.id === id)?.[campo] || id;
   const rotulo = (grupo, v) => FILTROS[grupo].find(([val]) => val === v)?.[1] || v;
 
+  const palavras = palavrasDeAgora();
   $('#resumo-filtros').textContent = [
     nome(estado.ambiente.nichos, p.nicho, 'nome'),
+    palavras.length ? `“${palavras.slice(0, 3).join('”, “')}”${palavras.length > 3 ? ` +${palavras.length - 3}` : ''}` : '',
     nome(estado.ambiente.paises, p.pais, 'nome'),
     rotulo('duracao', p.duracao),
     rotulo('views', p.views),
     `${estado.itens.length} virais`,
-  ].join(' • ');
+  ].filter(Boolean).join(' • ');
+}
+
+// ====================================================== palavras-chave ===
+
+/**
+ * Cada nicho guarda o SEU conjunto de palavras. Trocar de Historias para
+ * Financas troca a lista junto: quem monta uma vez a lista de cada prateleira
+ * nao digita de novo nunca mais, e o app lembra depois de fechar.
+ */
+function palavrasDoNicho(nicho) {
+  const guardadas = estado.prefs.palavrasPorNicho;
+  const lista = guardadas && guardadas[nicho];
+  if (Array.isArray(lista)) return lista.filter(Boolean);
+  // versao antiga guardava uma lista so, sem nicho: ela ainda vale
+  if (Array.isArray(estado.prefs.palavras) && nicho === estado.prefs.nicho) {
+    return estado.prefs.palavras.filter(Boolean);
+  }
+  return [];
+}
+
+/** As palavras que estao valendo agora: as do nicho que esta selecionado. */
+function palavrasDeAgora() {
+  return palavrasDoNicho(estado.prefs.nicho || 'todos');
+}
+
+const semAcentoAqui = (t) => String(t || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+
+/** Guarda a lista limpa: sem repetida, sem termo curto demais para peneirar. */
+async function gravarPalavras(lista) {
+  const vistas = new Set();
+  const limpas = [];
+  for (const t of lista) {
+    const termo = String(t || '').trim().replace(/\s+/g, ' ');
+    if (termo.replace(/\*/g, '').length < 2) continue;
+    const chave = semAcentoAqui(termo);
+    if (vistas.has(chave)) continue;
+    vistas.add(chave);
+    limpas.push(termo);
+  }
+  const nicho = estado.prefs.nicho || 'todos';
+  const todas = { ...(estado.prefs.palavrasPorNicho || {}), [nicho]: limpas.slice(0, 40) };
+  // a lista antiga, sem nicho, nao pode continuar mandando depois disto
+  estado.prefs = await api.gravarPrefs({ palavrasPorNicho: todas, palavras: [] });
+  montarFiltros();
+}
+
+/** Quantas palavras o motor manda para a busca paga do YouTube. */
+const PALAVRAS_NA_BUSCA = 6;
+
+function montarPalavras() {
+  const lista = palavrasDeAgora();
+  const caixa = $('#palavras-chips');
+  caixa.innerHTML = '';
+  for (const termo of lista) {
+    const chip = criar('span', 'chip-palavra', termo);
+    const x = criar('button', '', '×');
+    x.title = `tirar "${termo}"`;
+    x.onclick = async () => {
+      await gravarPalavras(lista.filter((t) => t !== termo));
+      buscar();
+    };
+    chip.appendChild(x);
+    caixa.appendChild(chip);
+  }
+
+  const nicho = estado.ambiente?.nichos?.find((n) => n.id === estado.prefs.nicho);
+  const nome = nicho?.nome || 'Todos';
+  const sobra = lista.length - PALAVRAS_NA_BUSCA;
+  // quantos outros nichos ja tem lista propria, para o usuario saber que elas
+  // ficam guardadas uma por uma
+  const outros = Object.entries(estado.prefs.palavrasPorNicho || {})
+    .filter(([id, l]) => id !== (estado.prefs.nicho || 'todos') && Array.isArray(l) && l.length).length;
+
+  $('#palavras-estado').textContent = !lista.length
+    ? `Sem nenhuma em ${nome}: o app procura pelas palavras do próprio nicho.`
+      + (outros ? ` (${outros} ${outros === 1 ? 'outro nicho tem' : 'outros nichos têm'} lista guardada)` : '')
+    : `${lista.length} ${lista.length === 1 ? 'palavra guardada' : 'palavras guardadas'} em ${nome}`
+      + ' · só entra vídeo com elas no título'
+      + (sobra > 0
+        ? ` · as ${PALAVRAS_NA_BUSCA} primeiras vão para a busca do YouTube, as outras ${sobra} peneiram o que já foi lido hoje`
+        : '');
+}
+
+/** Pega o que esta digitado no campo e junta na lista. Virgula separa. */
+async function adicionarDoCampo() {
+  const campo = $('#campo-palavras');
+  const novas = campo.value.split(/[,;]/);
+  campo.value = '';
+  await gravarPalavras([...palavrasDeAgora(), ...novas]);
+}
+
+/**
+ * "Todos" devolvia uma lista onde o nicho mais barulhento tomava a tela
+ * inteira. A ordem dentro de cada nicho continua a mesma; a lista final
+ * intercala - um de Histórias, um de Psicologia, um de Finanças - para a
+ * primeira tela ter vídeo de cada um, que é o que "Todos" promete.
+ */
+function espalharPorNicho(itens) {
+  const filas = new Map();
+  for (const i of itens) {
+    const chave = (i.nichos && i.nichos[0]) || 'outros';
+    if (!filas.has(chave)) filas.set(chave, []);
+    filas.get(chave).push(i);
+  }
+  if (filas.size < 2) return itens;
+
+  const todas = [...filas.values()];
+  const saida = [];
+  for (let v = 0; saida.length < itens.length; v += 1) {
+    let achou = false;
+    for (const fila of todas) {
+      if (fila[v]) { saida.push(fila[v]); achou = true; }
+    }
+    if (!achou) break;
+  }
+  return saida;
 }
 
 function montarPaises() {
@@ -242,6 +361,11 @@ const LOTE_TELA = 60;
 /** Ordena tudo e desenha o feed em pedaços, para não travar com centenas de cartões. */
 function ordenarEPintar() {
   estado.itens.sort(ORDENA[estado.prefs.ordem] || ORDENA.outlier);
+  // Em "Todos" sem palavra-chave, um de cada nicho na frente. Com palavra, nao:
+  // ali o usuario pediu os melhores DAQUELA palavra, nao um de cada prateleira.
+  if (estado.prefs.nicho === 'todos' && !palavrasDeAgora().length) {
+    estado.itens = espalharPorNicho(estado.itens);
+  }
   estado.itens.forEach((v, i) => { v.posicao = i + 1; });
   $('#lista-videos').innerHTML = '';
   renderizados = 0;
@@ -278,7 +402,8 @@ function posicionarSentinela() {
 /** A combinacao de filtros que identifica um feed guardado. */
 function assinaturaDosFiltros() {
   const p = estado.prefs;
-  return [p.nicho, p.pais, p.duracao, p.canal, p.views, p.ordem, p.dias].join('|');
+  return [p.nicho, p.pais, p.duracao, p.canal, p.views, p.ordem, p.dias,
+    palavrasDeAgora().map((t) => t.toLowerCase()).sort().join(',')].join('|');
 }
 
 /** "há 2 h", "há 3 dias" - para o rodape dizer a idade do que esta na tela. */
@@ -344,6 +469,7 @@ async function porNaTelaOAcervo({ minimo = 12 } = {}) {
     r = await api.peneirarAcervo({
       nicho: p.nicho, pais: p.pais, duracao: p.duracao,
       canal: p.canal, views: p.views, ordem: p.ordem, dias: p.dias,
+      palavras: palavrasDeAgora(),
     });
   } catch { r = null; }
   if (!r || !r.ok || !Array.isArray(r.itens) || r.itens.length < minimo) return false;
@@ -376,6 +502,7 @@ async function porNaTelaOAcervo({ minimo = 12 } = {}) {
 }
 
 const ROTULO_DO_FILTRO = {
+  palavras: 'as palavras-chave',
   views: 'as views mínimas',
   duracao: 'a duração',
   canal: 'o porte do canal',
@@ -395,6 +522,7 @@ async function explicarOPouco() {
     r = await api.porqueVeioPouco({
       nicho: p.nicho, pais: p.pais, duracao: p.duracao,
       canal: p.canal, views: p.views, ordem: p.ordem, dias: p.dias,
+      palavras: palavrasDeAgora(),
     });
   } catch { r = null; }
   if (!r || !r.ok || r.soNicho <= r.agora) return;
@@ -449,6 +577,7 @@ async function buscar({ mais = false, profundo = false, forcar = false } = {}) {
   const r = await api.descobrir({
     nicho: p.nicho, pais: p.pais, duracao: p.duracao,
     canal: p.canal, views: p.views, ordem: p.ordem, dias: p.dias,
+    palavras: palavrasDeAgora(),
     orcamento: Number(p.orcamento) || 3000,
     alvo: Number(p.alvo) || 400,
     soCatalogo: profundo,
@@ -525,6 +654,14 @@ async function buscar({ mais = false, profundo = false, forcar = false } = {}) {
     notas.push(`hoje já foram ${fmt.format(r.cota.gasto)} de ${fmt.format(r.cota.teto)}`
       + (r.cota.sobra > 0 ? ` · ainda dá para gastar ${fmt.format(r.cota.sobra)}` : ' · o teto do dia acabou'));
   }
+  // Palavra que nao coube na busca paga nao some: ela segue peneirando o que ja
+  // foi lido hoje, de graca. O usuario precisa saber qual e qual.
+  if (Array.isArray(r.palavrasBuscadas) && r.palavrasBuscadas.length) {
+    notas.push(`busquei no YouTube por ${r.palavrasBuscadas.map((t) => `“${t}”`).join(', ')}`
+      + ((r.palavrasSoNaPeneira || []).length
+        ? ` · ${r.palavrasSoNaPeneira.map((t) => `“${t}”`).join(', ')} só peneiraram o que já tinha sido lido, sem gastar cota`
+        : ''));
+  }
   if (r.anuncios) notas.push(`${r.anuncios} descartados por parecerem anúncio pago (views aos milhões, quase nenhum like)`);
   if (r.bateuOrcamento) notas.push('o orçamento desta busca acabou antes de encher — clique de novo para continuar de onde parou');
   if (r.buscaBloqueada) notas.push('a cota de BUSCAS do dia acabou (ela é separada da geral); o resto das fontes continua valendo');
@@ -571,6 +708,10 @@ function cartaoDeVideo(v, { semRank = false } = {}) {
   if (!semRank && v.posicao) faixa.appendChild(criar('span', 'tag rank', '#' + v.posicao));
   const local = [NOMES_PAIS[v.pais] || v.pais, nomeDoNicho(v.categoria)].filter(Boolean).join(' · ');
   if (local) faixa.appendChild(criar('span', 'tag local', local));
+  // em "Todos", o cartao diz de que nicho ele e - senao a lista vira sopa
+  const tema = (v.nichos || []).map((id) => estado.ambiente?.nichos?.find((n) => n.id === id)?.nome)
+    .filter(Boolean)[0];
+  if (tema) faixa.appendChild(criar('span', 'tag tema', tema));
   faixa.appendChild(criar('span', 'tag mult', '⚡ ' + multiplicador(v.multiplicador)));
   topo.appendChild(faixa);
 
@@ -1265,6 +1406,17 @@ $('#btn-preparar').addEventListener('click', async () => {
 
 $('#btn-dados').addEventListener('click', () => api.abrirPasta(estado.ambiente.dataDir));
 $('#btn-recarregar').addEventListener('click', () => buscar({ forcar: true }));
+
+$('#btn-palavras').addEventListener('click', async () => {
+  await adicionarDoCampo();
+  buscar();
+});
+
+$('#campo-palavras').addEventListener('keydown', async (e) => {
+  if (e.key !== 'Enter') return;
+  await adicionarDoCampo();
+  buscar();
+});
 
 const LINKS = {
   '#link-yt-console': 'https://console.cloud.google.com/apis/library/youtube.googleapis.com',

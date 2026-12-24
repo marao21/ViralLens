@@ -217,38 +217,114 @@ const NICHOS = [
 const semAcento = (t) => String(t || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
 
 /**
- * O video fala do nicho pedido?
+ * ============================ as peneiras de titulo =======================
  *
- * Olha SO O TITULO. Testei com tag junto e o feed de "Histórias & Mistérios"
- * veio com trailer de Zelda e short de comedia: quatro dos sete piores
- * entraram por tag, nenhum deles tinha a palavra no titulo. Tag quem escreve e
- * o dono do video, e todo mundo enche de palavra que da audiencia. Titulo e o
- * que o video diz que e.
+ * Nicho e palavra-chave olham SO O TITULO. Testei com tag junto e o feed de
+ * "Histórias & Mistérios" veio com trailer de Zelda e short de comedia: quatro
+ * dos sete piores entraram por tag, nenhum deles tinha a palavra no titulo.
+ * Tag quem escreve e o dono do video, e todo mundo enche de palavra que da
+ * audiencia. Titulo e o que o video diz que e.
  *
  * Termo de uma palavra casa com a palavra inteira, senao "foco" acharia
  * "fofoca" e "enigma" acharia "enigmatico".
  */
-function casaComNicho(item, nicho, foraExtra = []) {
-  const alvo = semAcento(item.titulo || '');
-  // Tres jeitos de casar, e o proprio termo diz qual:
-  //   "caso real"   expressao: tem que aparecer inteira
-  //   "assombrad*"  raiz: pega assombrado, assombrada, assombrados
-  //   "piramide"    palavra: pega piramide e piramides, mas nao piramidal
-  // Sem o terceiro, "piramide" nao achava "piramides" e metade da lista
-  // ficava morta sem ninguem perceber.
-  const bate = (t) => {
-    const termo = semAcento(t);
+// o que o usuario digita pode ter parentese, mais, interrogacao: sem escapar,
+// uma palavra-chave dessas quebra a expressao regular e derruba a peneira
+const escaparRegex = (s) => String(s).replace(/[.+?^${}()|[\]\\]/g, '\\$&');
+
+/**
+ * Monta o testador de termo contra UM titulo. Tres jeitos de casar, e o
+ * proprio termo diz qual:
+ *   "caso real"   expressao: tem que aparecer inteira
+ *   "assombrad*"  raiz: pega assombrado, assombrada, assombrados
+ *   "piramide"    palavra: pega piramide e piramides, mas nao piramidal
+ * Sem o terceiro, "piramide" nao achava "piramides" e metade da lista ficava
+ * morta sem ninguem perceber.
+ *
+ * Usado pelo nicho e pela palavra-chave que o usuario digita: as duas peneiras
+ * casam igual, senao o mesmo termo valeria num lugar e nao no outro.
+ */
+function baterContra(titulo) {
+  const alvo = semAcento(titulo || '');
+  // raiz vira curinga; o resto do termo e literal
+  const comRaiz = (t) => t.split('*').map(escaparRegex).join('[a-z0-9]*');
+  return (t) => {
+    const termo = semAcento(t).trim();
+    if (termo.replace(/\*/g, '').length < 2) return false;
     if (termo.includes(' ')) {
       // expressao sem raiz: basta aparecer inteira
       if (!termo.includes('*')) return alvo.includes(termo);
       // com raiz no meio: "civilizac* perdid*" pega civilizacoes perdidas
-      return new RegExp(termo.split('*').join('[a-z0-9]*')).test(alvo);
+      return new RegExp(comRaiz(termo)).test(alvo);
     }
     if (termo.endsWith('*')) {
-      return new RegExp(`(^|[^a-z0-9])${termo.slice(0, -1)}[a-z0-9]*`).test(alvo);
+      return new RegExp(`(^|[^a-z0-9])${comRaiz(termo.slice(0, -1))}[a-z0-9]*`).test(alvo);
     }
-    return new RegExp(`(^|[^a-z0-9])${termo}(s|es)?([^a-z0-9]|$)`).test(alvo);
+    return new RegExp(`(^|[^a-z0-9])${escaparRegex(termo)}(s|es)?([^a-z0-9]|$)`).test(alvo);
   };
+}
+
+/**
+ * Limpa a lista de palavras-chave da tela: aceita texto com virgula ou um
+ * array, tira repetida, tira o que e curto demais para peneirar (uma letra
+ * sozinha casa com meio YouTube).
+ */
+function limparPalavras(palavras) {
+  const bruto = Array.isArray(palavras) ? palavras : String(palavras || '').split(/[,;\n]/);
+  const vistas = new Set();
+  const limpas = [];
+  for (const t of bruto) {
+    const termo = String(t || '').trim().replace(/\s+/g, ' ');
+    if (termo.replace(/\*/g, '').length < 2) continue;
+    const chave = semAcento(termo);
+    if (vistas.has(chave)) continue;
+    vistas.add(chave);
+    limpas.push(termo);
+  }
+  return limpas;
+}
+
+/**
+ * O titulo tem alguma das palavras que o usuario pediu? Basta UMA.
+ *
+ * A lista do nicho nao entra aqui: a palavra digitada e mais especifica que o
+ * nicho, e exigir as duas nao sobra nada.
+ *
+ * O lixo universal continua fora - clipe, trailer, gameplay. Testei com
+ * "universo" e sem isto o feed veio com "Mestres Do Universo | Trailer
+ * Dublado" e um short de Minecraft no topo. Mas se a palavra que o usuario
+ * digitou FOR uma dessas, ela manda: quem pede "minecraft" quer minecraft.
+ */
+function casaComPalavras(item, palavras) {
+  if (!palavras || !palavras.length) return true;
+  const bate = baterContra(item.titulo || '');
+  if (!palavras.some(bate)) return false;
+
+  // Pediu alguma palavra desse mundo? Entao e nele que ele quer cavar, e o
+  // corte inteiro sai do caminho - cortar "clipe oficial" de quem pediu
+  // "musica" seria o app discutindo com o usuario.
+  const pedidas = palavras.map(semAcento).filter((p) => p.length >= 4);
+  const pediuLixo = pedidas.some((p) => FORA_DE_TODOS.some((t) => {
+    const lixo = semAcento(t);
+    return lixo.includes(p) || p.includes(lixo);
+  }));
+  if (pediuLixo) return true;
+
+  return !FORA_DE_TODOS.some(bate);
+}
+
+/** Em quais dos nichos de palavra este video cai. Para o feed de "Todos". */
+function nichosDoItem(item) {
+  const achados = [];
+  for (const n of NICHOS) {
+    if (!n.fortes && !n.fracos) continue;
+    if (casaComNicho(item, n)) achados.push(n.id);
+  }
+  return achados;
+}
+
+function casaComNicho(item, nicho, foraExtra = []) {
+  const bate = baterContra(item.titulo || '');
 
   const fora = [...FORA_DE_TODOS, ...(nicho.fora || []), ...foraExtra];
   if (fora.some(bate)) return false;
@@ -637,11 +713,12 @@ function termosDeBusca(nicho, idiomasAlvo) {
   return escolhidos.length ? escolhidos : (en.length ? en : [undefined]);
 }
 
-function regrasDoFiltro({ nicho = 'todos', pais = 'todos', duracao = 'qualquer', canal = 'todos', views = 'qualquer', dias = 90 } = {}) {
+function regrasDoFiltro({ nicho = 'todos', pais = 'todos', duracao = 'qualquer', canal = 'todos', views = 'qualquer', dias = 90, palavras = [] } = {}) {
   const escolhido = nicho === 'todos' ? null : NICHOS.find((n) => n.id === nicho);
   const [durMin, durMax] = DURACOES[duracao] || DURACOES.qualquer;
   const [subMin, subMax] = CANAIS[canal] || CANAIS.todos;
   return {
+    palavrasAlvo: limparPalavras(palavras),
     catAlvo: escolhido?.categoria || null,
     nichoDePalavra: (escolhido?.fortes || escolhido?.fracos) ? escolhido : null,
     durMin, durMax, subMin, subMax,
@@ -651,11 +728,21 @@ function regrasDoFiltro({ nicho = 'todos', pais = 'todos', duracao = 'qualquer',
   };
 }
 
+/**
+ * Com palavra-chave digitada, quem manda e ela: e mais especifica que o nicho.
+ * Pedir "buraco negro" DENTRO de Tech & IA e esperar que o titulo tambem tenha
+ * duas palavras da lista do nicho nao sobra nada - e o usuario ja disse o que
+ * queria. O nicho entao vale so para dizer de onde puxar (a categoria) e o que
+ * digitar na busca quando nao ha palavra nenhuma.
+ */
 function passaNoFiltro(i, r) {
+  const palavras = r.palavrasAlvo || [];
   return !i.provavelAnuncio
-    && (r.nichoDePalavra
-      ? casaComNicho(i, r.nichoDePalavra)
-      : (!r.catAlvo || String(i.categoria) === r.catAlvo))
+    && (palavras.length
+      ? casaComPalavras(i, palavras)
+      : (r.nichoDePalavra
+        ? casaComNicho(i, r.nichoDePalavra)
+        : (!r.catAlvo || String(i.categoria) === r.catAlvo)))
     && falaOIdioma(i, r.idiomasAlvo)
     && i.segundos >= r.durMin && i.segundos < r.durMax
     && i.inscritos >= r.subMin && i.inscritos < r.subMax
@@ -670,7 +757,24 @@ function passaNoFiltro(i, r) {
 function peneirar(itens, opcoes = {}) {
   const r = regrasDoFiltro(opcoes);
   const passaram = (itens || []).filter((i) => i && i.id && passaNoFiltro(i, r));
-  return ordenar(passaram, opcoes.ordem || 'outlier');
+  return arrumarPara(ordenar(passaram, opcoes.ordem || 'outlier'), opcoes);
+}
+
+/** Em que nichos de palavra este video cai. Vazio quando nao cai em nenhum. */
+function marcarNichos(itens) {
+  for (const i of itens) if (!i.nichos) i.nichos = nichosDoItem(i);
+  return itens;
+}
+
+/**
+ * O acabamento da lista: em "Todos", cada video sai dizendo em que nicho ele
+ * cai. E o que permite a tela mostrar video de CADA nicho, em vez de uma lista
+ * onde o nicho mais barulhento toma tudo. Intercalar quem intercala e a tela,
+ * porque e ela quem reordena por ultimo.
+ */
+function arrumarPara(itens, opcoes = {}) {
+  if ((opcoes.nicho || 'todos') === 'todos') marcarNichos(itens);
+  return itens;
 }
 
 async function descobrir(opcoes, chave, { aoProgresso, aoLote } = {}) {
@@ -683,6 +787,7 @@ async function descobrir(opcoes, chave, { aoProgresso, aoLote } = {}) {
     ordem = 'outlier',
     dias = 90,
     termo = '',
+    palavras = [],
     paginas = 4,
     limite = 1500,
     jaVistos = [],
@@ -701,7 +806,15 @@ async function descobrir(opcoes, chave, { aoProgresso, aoLote } = {}) {
   // Nicho por palavra nao exige a categoria: caso real tanto aparece em
   // Entretenimento quanto em Noticias. A categoria so guia de onde puxar.
   const regras = regrasDoFiltro(opcoes);
-  const { catAlvo, nichoDePalavra, idiomasAlvo } = regras;
+  const { catAlvo, nichoDePalavra, idiomasAlvo, palavrasAlvo } = regras;
+
+  // Quantas palavras-chave viram busca paga no YouTube. Peneirar o que ja foi
+  // lido hoje aceita quantas o usuario quiser e nao custa nada; cada frente de
+  // busca nova, porem, custa 100 por pagina. Seis e o maximo que cabe no teto
+  // de busca de uma pesquisa - as outras continuam valendo na peneira.
+  const MAX_FRENTES = 6;
+  const palavrasBuscadas = palavrasAlvo.slice(0, MAX_FRENTES);
+  const palavrasSoNaPeneira = palavrasAlvo.slice(MAX_FRENTES);
   const categorias = nicho === 'todos' ? CATEGORIAS_AMPLAS : [null, catAlvo];
 
   const vistos = new Set(jaVistos);
@@ -816,7 +929,7 @@ async function descobrir(opcoes, chave, { aoProgresso, aoLote } = {}) {
 
     if (passaram.length) {
       aprovados.push(...passaram);
-      if (aoLote) aoLote(ordenar(passaram, ordem));
+      if (aoLote) aoLote(arrumarPara(ordenar(passaram, ordem), opcoes));
     }
     return passaram;
   }
@@ -1029,7 +1142,12 @@ async function descobrir(opcoes, chave, { aoProgresso, aoLote } = {}) {
     const frentes = [];
     // Com nicho por palavra, cada palavra vira uma frente de busca propria:
     // e assim que "mistério" acha mistério, em vez de achar Entretenimento.
-    const buscas = termo ? [termo] : termosDeBusca(nichoDePalavra, idiomasAlvo);
+    // Palavra-chave digitada vira a busca: e exatamente o que o usuario pediu
+    // para procurar. Sem ela, valem os termos do nicho. O asterisco de raiz
+    // sai aqui: no YouTube ele nao quer dizer nada.
+    const buscas = termo ? [termo]
+      : palavrasBuscadas.length ? palavrasBuscadas.map((t) => t.replace(/\*/g, ' ').replace(/\s+/g, ' ').trim())
+        : termosDeBusca(nichoDePalavra, idiomasAlvo);
     for (const regiao of regioes) {
       const cats = catAlvo ? [catAlvo] : (nicho === 'todos' ? [null] : [null]);
       for (const categoria of cats) {
@@ -1161,11 +1279,15 @@ async function descobrir(opcoes, chave, { aoProgresso, aoLote } = {}) {
     }
   }
 
-  const itens = ordenar(aprovados, ordem).slice(0, limite);
+  const itens = arrumarPara(ordenar(aprovados, ordem).slice(0, limite), opcoes);
   itens.forEach((i, n) => { i.posicao = n + 1; });
 
   return {
     itens,
+    // o que de fato foi digitado na busca, e o que ficou so na peneira
+    palavras: palavrasAlvo,
+    palavrasBuscadas,
+    palavrasSoNaPeneira,
     quota,
     lidos,
     anuncios,
@@ -1621,6 +1743,7 @@ module.exports = {
   palavrasChave,
   NICHOS, PAISES, DURACOES, CANAIS, VIEWS,
   peneirar, regrasDoFiltro, passaNoFiltro,
+  limparPalavras, casaComPalavras, nichosDoItem,
   descobrir, porLink, testarChave, extrairId, medir, duracaoEmSegundos, tamanhoDoCanal,
   ErroYouTube,
   usarCache,

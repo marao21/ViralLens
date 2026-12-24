@@ -314,6 +314,10 @@ const PREFS_PADRAO = {
 
   // filtros que o Explorar lembra
   nicho: 'todos',
+  // as palavras-chave de busca, um conjunto por nicho; vazio = o app usa as
+  // palavras do proprio nicho
+  palavrasPorNicho: {},
+  palavras: [],
   pais: 'BR',
   duracao: 'medio',
   canal: 'todos',
@@ -1497,6 +1501,8 @@ ipcMain.handle('acervo:porque', (_e, filtros) => {
   const agora = quantos({});
   const soNicho = quantos({ pais: 'todos', duracao: 'qualquer', canal: 'todos', views: 'qualquer', dias: 3650 });
   const afrouxando = {
+    // a palavra-chave tambem corta, e as vezes e ela a culpada do feed magro
+    ...((f.palavras || []).length ? { palavras: quantos({ palavras: [] }) } : {}),
     views: quantos({ views: 'qualquer' }),
     duracao: quantos({ duracao: 'qualquer' }),
     canal: quantos({ canal: 'todos' }),

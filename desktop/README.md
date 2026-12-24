@@ -526,6 +526,47 @@ Os dois últimos vieram de bugs reais: `piramide` não achava `pirâmides`, e
 `assombrad` não achava nada. Metade das listas estava morta sem ninguém
 perceber. Medido depois do conserto: 26 títulos pelos cinco nichos, 26 certos.
 
+### Busca por palavras-chave, um conjunto por nicho
+
+Acima dos filtros há um campo de palavras. Você digita quantas quiser —
+Enter ou vírgula separa — e cada uma vira um chip que fica guardado. **Cada
+nicho guarda a sua lista**: monte uma vez a de Histórias & Mistérios, outra a
+de Finanças, e trocar de nicho troca a lista junto. Fica no `prefs.json`, então
+sobrevive a fechar o app.
+
+Com palavras na lista:
+
+- **só entra vídeo que tem uma delas no título** — as mesmas três formas de
+  casar valem aqui (`buraco negro`, `piramide*`, `civilizac* perdid*`);
+- **as 6 primeiras viram busca paga no YouTube**, uma frente cada. As demais
+  continuam peneirando o que já foi lido hoje, de graça. O rodapé diz
+  exatamente qual palavra foi buscada e qual só peneirou;
+- **a palavra manda, não o nicho.** Pedir "buraco negro" dentro de Tech & IA e
+  ainda exigir duas palavras da lista do nicho não sobraria nada — e o usuário
+  já disse o que queria. O nicho passa a valer só para dizer de onde puxar.
+
+Sem palavra nenhuma, nada muda: o app busca pelos termos do próprio nicho, como
+antes.
+
+O lixo universal continua cortado (clipe, trailer, gameplay, Minecraft).
+Medido: `universo` sozinho trazia *"Mestres Do Universo | Trailer Dublado"* e um
+short de Minecraft no topo — 46 aprovados viraram 43 sem eles. Mas se a palavra
+que **você** digitou for desse mundo, o corte inteiro sai do caminho: quem pede
+`minecraft` quer minecraft.
+
+Testado na API real, 204 de cota: 43 aprovados, **0 sem a palavra no título**.
+
+### "Todos" agora mostra vídeo de cada nicho
+
+Antes, "Todos" era uma lista onde o nicho mais barulhento tomava a tela
+inteira. Agora cada vídeo sai marcado com o nicho em que ele cai, o cartão
+mostra esse selo, e a lista **intercala**: um de Histórias, um de Psicologia,
+um de Finanças, e assim por diante. A ordem dentro de cada nicho continua a
+mesma — o que muda é que a primeira tela tem um de cada.
+
+Com palavra-chave digitada não intercala: ali você pediu os melhores *daquela
+palavra*, não um de cada prateleira.
+
 ### Quando vem pouco vídeo, o app diz qual filtro soltar
 
 Feed com menos de 12 vídeos deixou de receber o genérico "afrouxe os filtros".
@@ -534,6 +575,9 @@ conta quanto cada um está custando:
 
 > Do que já foi lido hoje, 50 vídeos são desse nicho, e os seus filtros deixam
 > 3. Soltando as views mínimas sobem para 7.
+
+As palavras-chave entram nessa conta: se forem elas que estão cortando, é o
+nome delas que aparece no aviso.
 
 Também não gasta cota: é contagem sobre o que já está no disco.
 
